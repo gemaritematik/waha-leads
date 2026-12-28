@@ -143,12 +143,13 @@ func TestChatGPTUjungKeUjung(t *testing.T) {
 	for _, tool := range list.Tools {
 		names = append(names, tool.Name)
 	}
-	for _, want := range []string{"list_accounts", "read_chat", "send_message", "list_leads", "update_lead", "recap"} {
+	for _, want := range []string{"list_accounts", "read_chat", "send_message", "list_leads", "update_lead", "recap",
+		"create_session", "get_session_qr", "start_session", "restart_session", "delete_session"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("tool harian %s tidak ada", want)
 		}
 	}
-	for _, admin := range []string{"create_session", "get_qr", "restart_session", "set_webhook", "stop_session"} {
+	for _, admin := range []string{"get_qr", "set_webhook", "stop_session"} {
 		if slices.Contains(names, admin) {
 			t.Errorf("tool admin %s ikut terbuka", admin)
 		}
@@ -164,6 +165,34 @@ func TestChatGPTUjungKeUjung(t *testing.T) {
 	e.waha.mu.Unlock()
 	if sent != 0 {
 		t.Fatal("pesan terkirim tanpa confirm_code")
+	}
+
+	// Kelola nomor: hapus butuh confirm, nama sesi diperiksa, QR disertai link dashboard.
+	session := func(name, args string) string {
+		t.Helper()
+		code, res := e.rpc(t, access, "tools/call", `{"name":"`+name+`","arguments":`+args+`}`)
+		if code != 200 {
+			t.Fatalf("%s: %d %s", name, code, res)
+		}
+		return string(res)
+	}
+	if out := session("get_session_qr", `{"session":"nomor2"}`); !strings.Contains(out, `"image"`) || !strings.Contains(out, "/dashboard/#nomor") {
+		t.Errorf("QR: %s", out)
+	}
+	if out := session("create_session", `{"session":"Nomor Baru/../x"}`); !strings.Contains(out, `"isError":true`) {
+		t.Errorf("nama sesi salah diterima: %s", out)
+	}
+	if out := session("delete_session", `{"session":"nomor2","confirm":false}`); !strings.Contains(out, "Belum dijalankan") {
+		t.Errorf("hapus tanpa confirm: %s", out)
+	}
+	session("start_session", `{"session":"nomor2"}`)
+	session("restart_session", `{"session":"nomor2"}`)
+	session("delete_session", `{"session":"nomor2","confirm":true}`)
+	e.waha.mu.Lock()
+	actions, created := slices.Clone(e.waha.actions), len(e.waha.created)
+	e.waha.mu.Unlock()
+	if want := []string{"nomor2/start", "nomor2/restart", "nomor2/delete"}; !slices.Equal(actions, want) || created != 0 {
+		t.Errorf("aksi ke WAHA = %v, dibuat %d", actions, created)
 	}
 
 	// Token tiap endpoint tidak saling berlaku, dan endpoint lama tetap jalan.

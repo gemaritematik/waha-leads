@@ -166,6 +166,11 @@ func (c *Client) UpdateSessionConfig(ctx context.Context, name string, config ma
 		map[string]any{"name": name, "config": config}, nil)
 }
 
+// DELETE /api/sessions/{name}: matikan, logout, dan hapus sesi.
+func (c *Client) DeleteSession(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodDelete, "/api/sessions/"+url.PathEscape(name), nil, nil, nil)
+}
+
 // WebhookEvents yang dibutuhkan sistem ini.
 var WebhookEvents = []string{"message.any", "session.status"}
 

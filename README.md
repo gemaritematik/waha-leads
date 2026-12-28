@@ -14,8 +14,8 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 | Endpoint | Token | Tools |
 | --- | --- | --- |
 | `/mcp` | `MCP_TOKEN` | 20 tools harian |
-| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 20 tools harian + 5 tools admin |
-| `/mcp/chatgpt` | Login OAuth dengan akun admin | 20 tools harian |
+| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 20 tools harian + 7 tools admin |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 20 tools harian + 5 tools kelola nomor |
 
 Harian:
 
@@ -31,7 +31,7 @@ Harian:
 10. `update_lead`: ubah status, catatan, jadwal follow up, dan nomor WA pemegang
 11. `list_leads`: daftar leads dengan filter status, kata kunci, dan nomor WA, plus jumlah leads per nomor
 
-Admin: `create_session` (buat nomor baru + QR), `get_qr`, `restart_session`, `set_webhook` dan `stop_session` (keduanya wajib `confirm=true`).
+Admin: `create_session` (buat nomor baru + QR), `get_qr`, `start_session`, `restart_session`, `set_webhook`, `stop_session`, dan `delete_session` (tiga terakhir wajib `confirm=true`). Di ChatGPT, `get_qr` bernama `get_session_qr`; `set_webhook` dan `stop_session` tidak ada.
 
 Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_numbers`, `list_files`, `upload_file`, `recap`, dan `recap_history` (dijelaskan di bawah).
 
@@ -45,7 +45,7 @@ Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_num
 2. Pilih Create, isi URL `https://<DOMAIN>/mcp/chatgpt`, autentikasi **OAuth**.
 3. Halaman login waha-leads terbuka. Masuk dengan username dan password admin dashboard, periksa izinnya, lalu klik **Izinkan**.
 
-Yang terbuka hanya tools harian. Semua sambungan putus bila username atau password admin diganti. Reverse proxy harus meneruskan `/.well-known/oauth-*` dan mengirim `X-Forwarded-For`. Tanpa `PUBLIC_URL` https, path connector dijawab 503 dan layanan lain tetap jalan. Rancangan, keamanan, dan semua pengaturan: [docs/chatgpt-connector.md](docs/chatgpt-connector.md).
+Yang terbuka: tools harian ditambah `create_session`, `get_session_qr`, `start_session`, `restart_session`, dan `delete_session`. Setelah tools berubah, muat ulang connector di pengaturan ChatGPT. Semua sambungan putus bila username atau password admin diganti. Reverse proxy harus meneruskan `/.well-known/oauth-*` dan mengirim `X-Forwarded-For`. Tanpa `PUBLIC_URL` https, path connector dijawab 503 dan layanan lain tetap jalan. Rancangan, keamanan, dan semua pengaturan: [docs/chatgpt-connector.md](docs/chatgpt-connector.md).
 
 **Link ruang chat per leads.** `https://<DOMAIN>/dashboard/#chat/<id leads>` langsung membuka chat leads itu lewat nomor yang memegangnya (login dulu kalau belum). Tombol **Salin link** ada di kepala ruang chat. MCP memberikannya sebagai `chat_link` (`get_lead`, `recap`) atau `chat_link_pola` (`list_leads`, `list_followups`), diambil dari `PUBLIC_URL`. Ruang chat juga menampilkan balasan yang tercatat lewat ID `@lid`.
 

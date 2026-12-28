@@ -31,7 +31,7 @@ import (
 func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 	mux := http.NewServeMux()
 
-	daily, admin := mcpHandler(a, false, "/mcp"), mcpHandler(a, true, "/mcp/admin")
+	daily, admin := mcpHandler(a, mcptools.NewServer(a, false), "/mcp"), mcpHandler(a, mcptools.NewServer(a, true), "/mcp/admin")
 	for _, m := range connector {
 		m.Mount(mux)
 	}
@@ -448,7 +448,7 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 }
 
 // mcpHandler membuat endpoint MCP. admin = true menambah tools kelola sesi.
-func mcpHandler(a *app.App, admin bool, path string) http.Handler {
+func mcpHandler(a *app.App, tools *server.MCPServer, path string) http.Handler {
 	// upload_file menerima base64 di badan request: batas bawaan 4 MB dinaikkan
 	// supaya muat file sebesar app.MaxFileSize (base64 + baris baru).
 	opts := []server.StreamableHTTPOption{
@@ -459,7 +459,7 @@ func mcpHandler(a *app.App, admin bool, path string) http.Handler {
 	if u, err := url.Parse(a.Cfg.PublicURL); err == nil && u.Host != "" {
 		opts = append(opts, server.WithAllowedHosts(u.Host))
 	}
-	return server.NewStreamableHTTPServer(mcptools.NewServer(a, admin), opts...)
+	return server.NewStreamableHTTPServer(tools, opts...)
 }
 
 // validAdminLogin memeriksa akun admin. bcrypt selalu dijalankan supaya lama

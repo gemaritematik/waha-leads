@@ -67,6 +67,11 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"name": r.PathValue("name"), "status": status, "config": f.configs[r.PathValue("name")]})
 	})
+	mux.HandleFunc("DELETE /api/sessions/{name}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.actions = append(f.actions, r.PathValue("name")+"/delete")
+		f.mu.Unlock()
+	})
 	mux.HandleFunc("PUT /api/sessions/{name}", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Name   string         `json:"name"`
@@ -548,8 +553,11 @@ func TestToolCount(t *testing.T) {
 	count := func(admin bool) int {
 		return len(mcptools.NewServer(e.app, admin).ListTools())
 	}
-	if d, a := count(false), count(true); d != 20 || a != 25 {
-		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 20 dan 25", d, a)
+	if d, a := count(false), count(true); d != 20 || a != 27 {
+		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 20 dan 27", d, a)
+	}
+	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 25 {
+		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 25", n)
 	}
 }
 
@@ -1459,7 +1467,7 @@ func TestMCPConnectorURL(t *testing.T) {
 	if code, body := post("/mcp/k/token-harian"); code != 200 || count(body) != 20 {
 		t.Fatalf("harian lewat URL: %d, %d tools", code, count(body))
 	}
-	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 25 {
+	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 27 {
 		t.Fatalf("admin lewat URL: %d, %d tools", code, count(body))
 	}
 	for _, p := range []string{"/mcp/admin/k/token-harian", "/mcp/k/salah", "/mcp/admin/k/", "/mcp/k/"} {

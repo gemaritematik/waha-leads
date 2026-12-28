@@ -12,6 +12,7 @@ import (
 	"github.com/sodikinnaa/waha-leads/internal/chatgpt"
 	"github.com/sodikinnaa/waha-leads/internal/chatgpt/core"
 	"github.com/sodikinnaa/waha-leads/internal/config"
+	"github.com/sodikinnaa/waha-leads/internal/mcptools"
 )
 
 // NewChatGPT menyiapkan connector ChatGPT (docs/chatgpt-connector.md) untuk
@@ -26,11 +27,11 @@ func NewChatGPT(ctx context.Context, a *app.App) *chatgpt.Module {
 			"Membaca chat WhatsApp dan data leads di semua nomor yang tersambung.",
 			"Menambah dan mengubah data leads, serta menambah file siap kirim.",
 			"Mengirim pesan WhatsApp atas nama Anda. ChatGPT diminta menunjukkan pratinjau dan menunggu persetujuan Anda, tetapi server tidak bisa memastikannya: jangan matikan konfirmasi tool di ChatGPT.",
-			"Tidak bisa menambah, mematikan, atau mengatur nomor WhatsApp.",
+			"Menambah, menyalakan, me-restart, dan menghapus nomor WhatsApp.",
 		},
 		DB:    a.Store.DB(),
 		Users: adminUser{a.Cfg},
-		MCP:   mcpHandler(a, false, core.PathMCP),
+		MCP:   mcpHandler(a, mcptools.NewChatGPTServer(a), core.PathMCP),
 		Log:   slog.Default(),
 	})
 }

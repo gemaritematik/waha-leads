@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, isMock, isWeb } from "@/lib/api";
 import { hasWebSession } from "@/lib/web";
-import { leadFromHash } from "@/lib/chatlink";
+import { isAccountsHash, leadFromHash } from "@/lib/chatlink";
 import { SessionContext } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { AccountsPage } from "@/pages/accounts";
@@ -24,12 +24,13 @@ export default function App() {
   // Web: tetap masuk setelah refresh selama token di sessionStorage masih ada.
   const [authed, setAuthed] = useState(() => isWeb && hasWebSession());
   const [notice, setNotice] = useState("");
-  const [page, setPage] = useState<Page>(() => (leadFromHash() ? "chat" : "followups"));
+  const [page, setPage] = useState<Page>(() => (leadFromHash() ? "chat" : isAccountsHash() ? "accounts" : "followups"));
 
   // Link #chat/<id> yang dibuka di tab yang sama: pindah ke halaman Chat.
   useEffect(() => {
     const onHash = () => {
       if (leadFromHash()) setPage("chat");
+      else if (isAccountsHash()) setPage("accounts");
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
