@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sodikinnaa/waha-leads/internal/chatgpt/core"
 )
@@ -171,6 +172,8 @@ func TestAlurPenuh(t *testing.T) {
 	o, logs := testOptions(t, nil)
 	users := &flowUsers{version: "v1"}
 	o.Users = users
+	var later time.Duration // memajukan jam modul
+	o.Now = func() time.Time { return time.Now().Add(later) }
 	var principal core.Principal
 	o.MCP = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
@@ -217,6 +220,9 @@ func TestAlurPenuh(t *testing.T) {
 	second := f.refresh(http.StatusOK, first.Refresh)
 	f.mcp(first.Access, http.StatusUnauthorized)
 	f.mcp(second.Access, http.StatusOK)
+	f.refresh(http.StatusBadRequest, first.Refresh) // refresh ganda: ditolak saja
+	f.mcp(second.Access, http.StatusOK)
+	later = core.RefreshReuseGrace
 	f.refresh(http.StatusBadRequest, first.Refresh)
 	f.mcp(second.Access, http.StatusUnauthorized)
 	f.refresh(http.StatusBadRequest, second.Refresh)

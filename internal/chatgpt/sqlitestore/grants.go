@@ -167,6 +167,8 @@ func (s *store) RotateRefresh(ctx context.Context, oldRefreshHash, clientID stri
 			return insertTokens(ctx, tx, next)
 		case !g.RevokedAt.IsZero():
 			return core.ErrRevoked
+		case old.JustRotated(now):
+			return core.ErrJustRotated
 		case !old.RotatedAt.IsZero():
 			if err := revokeGrant(ctx, tx, g.ID, core.RevokedRefreshReused, now); err != nil {
 				return err

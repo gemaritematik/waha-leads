@@ -89,7 +89,8 @@ semuanya dengan satu UPDATE, termasuk token yang sedang diterbitkan bersamaan (`
 - **Kode** sekali pakai, 5 menit, ditandai terpakai secara atomik *sebelum* PKCE dan redirect_uri dicek: tebakan yang salah
   menghanguskan kode. Kode dipakai ulang → grant dicabut.
 - **Refresh token** diputar setiap dipakai; masa berlakunya dihitung ulang (30 hari sejak pemakaian terakhir). Refresh token lama
-  dipakai lagi → grant dicabut. Tidak ada masa tenggang: dua refresh bersamaan dengan token yang sama juga memutus sambungan.
+  dipakai lagi → grant dicabut. Pengecualian: dalam 10 detik setelah diputar (`core.RefreshReuseGrace`) token lama hanya ditolak
+  `invalid_grant` tanpa mencabut grant, supaya dua refresh bersamaan tidak memutus sambungan.
   Access token lama ikut mati saat diputar.
 - **Rahasia** hanya disimpan sebagai SHA-256. Nilainya acak 256 bit, jadi tidak butuh salt atau bcrypt.
 - **resource** (RFC 8707): kosong dianggap resource ini; grant selalu menyimpan `Config.ResourceURL()` dan dicek di setiap panggilan.
@@ -105,8 +106,8 @@ semuanya dengan satu UPDATE, termasuk token yang sedang diterbitkan bersamaan (`
 - **Origin** di `/mcp/chatgpt`: bila ada, host-nya harus host issuer atau `RedirectHosts` (cegah DNS rebinding).
 - Header `Authorization` dibuang sebelum request diteruskan ke server MCP host.
 - **Registrasi terbuka untuk umum** (syarat ChatGPT), maksimal 500 klien. Klien yang tidak pernah dipakai dihapus setelah 24 jam. Bila
-  penuh, pendaftaran baru menggusur satu klien tertua yang belum pernah dipakai, tidak punya grant, dan berumur lebih dari 15 menit
-  (`Config.ClientEvictAge`), supaya pendaftaran anonim tidak memblokir pemilik. Klien yang pernah dipakai tidak pernah digusur.
+  penuh, pendaftaran baru menggusur satu klien yang belum pernah dipakai dan tidak punya grant: yang tertua dari jaringan (IPv4, atau
+  IPv6 /64) dengan klien seperti itu terbanyak, supaya pendaftaran anonim tidak memblokir pemilik. Klien yang pernah dipakai tidak pernah digusur.
 - **Log** hanya boleh memuat: nama peristiwa, `client_id`, `grant_id`, IP, alasan, dan error internal. Dilarang: token, kode, password,
   username yang diketik, verifier, challenge, `state`, cookie, token CSRF, query string, dan badan request.
 
@@ -256,7 +257,8 @@ Kontrak: `authorize.New`. Memakai `PageRenderer` dan `CSRF` lewat interface.
 
 - Ikuti tabel `/authorize` di atas persis urutannya. GET membaca query; POST hanya `r.PostForm`, dan **semua** parameter divalidasi ulang.
 - `redirect_uri` boleh kosong bila klien hanya punya satu. `AuthCode.RedirectURI` selalu berisi URI yang dipakai.
-- Batas login: `BucketLogin` (IP) lalu `BucketLoginGlobal` (kunci `""`), sebelum `Authenticate`. Berhasil → `Reset(BucketLogin, ip)`.
+- Batas login: `BucketLogin` (IP), sebelum `Authenticate`. Sengaja tidak ada batas untuk semua IP: orang luar bisa memakainya untuk
+  mengunci pemilik. Berhasil → `Reset(BucketLogin, ip)`.
 - `Issue` dipanggil sebelum setiap `Pages.Authorize`. HEAD diperlakukan seperti GET.
 - Log: persetujuan, penolakan, dan login gagal, tanpa username yang diketik.
 
@@ -346,8 +348,8 @@ File: `internal/store/store.go` (accessor `DB() *sql.DB`), `internal/httpapi/cha
   `Version` = SHA-256 dari username + hash password dengan pemisah yang jelas. `CheckUser` hanya membandingkan ID dan versi.
 - Handler MCP: `mcptools.NewServer(a, false)` dengan opsi yang sama seperti `/mcp` (batas badan, `WithAllowedHosts`, stateless).
 - `httpapi.Handler` memasang modul (`Mount`), dan `main` menjalankan `go modul.Run(ctx)` dengan context yang selesai saat berhenti.
-- `Permissions` harus jujur: membaca chat dan leads, mengubah leads dan menambah file, mengirim pesan WhatsApp setelah pemilik menyetujui
-  pratinjau. Tidak bisa mengelola sesi WhatsApp.
+- `Permissions` harus jujur: membaca chat dan leads, mengubah leads dan menambah file, mengirim pesan WhatsApp. `confirm_code` diberikan
+  ke model, jadi server tidak bisa memastikan pemilik sudah melihat pratinjau; halaman persetujuan harus mengatakannya. Tidak bisa mengelola sesi WhatsApp.
 - `flow_test.go`: alur penuh lewat HTTP dengan SQLite asli: 401 → metadata → register → authorize → token → MCP → refresh → pemakaian ulang →
   ganti password → 401. Pastikan `/mcp`, `/mcp/admin`, dan `/mcp/k/{token}` tidak berubah.
 - Yang perlu dicek di server **sebelum merge** (connector langsung aktif setelah deploy): nginx meneruskan `/.well-known/oauth-*` ke aplikasi (sebagian konfigurasi mencegat

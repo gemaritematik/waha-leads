@@ -10,7 +10,8 @@ import (
 )
 
 // refresh memutar refresh token (grant_type=refresh_token). Refresh token lama
-// yang dipakai lagi dianggap bocor: seluruh grant dicabut.
+// yang dipakai lagi dianggap bocor: seluruh grant dicabut. Kecuali dalam
+// core.RefreshReuseGrace, supaya dua refresh bersamaan tidak memutus sambungan.
 func (s *Service) refresh(ctx context.Context, log *slog.Logger, client core.Client, form url.Values) (any, error) {
 	token := form.Get("refresh_token")
 	if token == "" || len(token) > core.MaxSecretLen {
@@ -28,6 +29,9 @@ func (s *Service) refresh(ctx context.Context, log *slog.Logger, client core.Cli
 	}
 	if !grant.RevokedAt.IsZero() {
 		return nil, core.ErrInvalidGrant("Izin sudah dicabut.")
+	}
+	if old.JustRotated(now) {
+		return nil, core.ErrInvalidGrant("Refresh token baru saja dipakai.")
 	}
 	if !old.RotatedAt.IsZero() {
 		// Gagal mencabut = 500, supaya percobaan ulang mencabutnya lagi.
@@ -65,7 +69,7 @@ func (s *Service) refresh(ctx context.Context, log *slog.Logger, client core.Cli
 	case errors.Is(err, core.ErrReused):
 		log.WarnContext(ctx, "chatgpt: grant dicabut", "grant_id", grant.ID, "alasan", core.RevokedRefreshReused)
 		return nil, core.ErrInvalidGrant("Refresh token sudah pernah dipakai.")
-	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrRevoked), errors.Is(err, core.ErrExpired):
+	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrRevoked), errors.Is(err, core.ErrExpired), errors.Is(err, core.ErrJustRotated):
 		return nil, core.ErrInvalidGrant("Refresh token tidak berlaku lagi.")
 	case err != nil:
 		return nil, err

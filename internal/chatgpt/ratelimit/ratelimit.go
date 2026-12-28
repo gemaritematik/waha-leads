@@ -11,8 +11,7 @@ import (
 )
 
 // maxKeys membatasi jumlah kunci per bucket. Setiap bucket punya tabel sendiri,
-// jadi banjir di satu bucket tidak bisa membuang hitungan bucket lain (penting
-// untuk BucketLoginGlobal yang hanya punya satu kunci).
+// jadi banjir di satu bucket tidak bisa membuang hitungan bucket lain.
 const maxKeys = 10_000
 
 // limiter memakai jendela geser yang tepat: tiap kunci menyimpan waktu

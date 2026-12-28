@@ -26,12 +26,11 @@ type fakeStore struct {
 	core.ClientStore
 	clients map[string]core.Client
 	max     int
-	evict   time.Time
 	err     error
 }
 
-func (f *fakeStore) CreateClient(_ context.Context, c core.Client, maxClients int, evictBefore time.Time) error {
-	f.max, f.evict = maxClients, evictBefore
+func (f *fakeStore) CreateClient(_ context.Context, c core.Client, maxClients int) error {
+	f.max = maxClients
 	if f.err != nil {
 		return f.err
 	}
@@ -105,7 +104,7 @@ func newFixture() *fixture {
 		secrets: &fakeSecrets{}, limiter: &fakeLimiter{}, log: &bytes.Buffer{},
 	}
 	f.Service = New(Deps{
-		Config: core.Config{MaxClients: 7, ClientEvictAge: time.Minute}, Store: f.store, Secrets: f.secrets, Policy: fakePolicy{},
+		Config: core.Config{MaxClients: 7}, Store: f.store, Secrets: f.secrets, Policy: fakePolicy{},
 		Limiter: f.limiter, ClientIP: fakeIP{}, Log: slog.New(slog.NewTextHandler(f.log, nil)),
 		Now: func() time.Time { return testNow },
 	})
@@ -175,8 +174,8 @@ func TestRegisterKlienPublikChatGPT(t *testing.T) {
 	if got := f.store.clients[id]; !reflect.DeepEqual(got, wantClient) {
 		t.Errorf("tersimpan %+v", got)
 	}
-	if f.store.max != 7 || !f.store.evict.Equal(testNow.Add(-time.Minute)) {
-		t.Errorf("maxClients = %d, evictBefore = %v", f.store.max, f.store.evict)
+	if f.store.max != 7 {
+		t.Errorf("maxClients = %d", f.store.max)
 	}
 	if !reflect.DeepEqual(f.limiter.calls, []string{"register 203.0.113.7"}) {
 		t.Errorf("limiter %v", f.limiter.calls)

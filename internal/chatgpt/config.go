@@ -61,7 +61,6 @@ func LoadConfig(o Options) (cfg core.Config, enabled bool, err error) {
 		FormTTL:         core.DefaultFormTTL,
 		UnusedClientTTL: core.DefaultUnusedClientTTL,
 		MaxClients:      core.DefaultMaxClients,
-		ClientEvictAge:  core.DefaultClientEvictAge,
 	}
 	cfg.AllowLocalhostRedirects, err = parseBool(envAllowLocalhost, env(envAllowLocalhost), false)
 	note(err)

@@ -56,7 +56,7 @@ func (f *fake) GetClient(_ context.Context, id string) (core.Client, error) {
 	}
 	return c, nil
 }
-func (f *fake) CreateClient(context.Context, core.Client, int, time.Time) error {
+func (f *fake) CreateClient(context.Context, core.Client, int) error {
 	panic("tidak dipakai")
 }
 func (f *fake) TouchClient(context.Context, string, time.Time) error { panic("tidak dipakai") }
@@ -353,7 +353,7 @@ func TestPostBerhasil(t *testing.T) {
 	}}; !reflect.DeepEqual(e.codes, want) {
 		t.Errorf("kode %+v", e.codes)
 	}
-	if want := []string{`allow login "203.0.113.9"`, `allow login_global ""`, "auth", `reset login "203.0.113.9"`}; !slices.Equal(e.calls, want) {
+	if want := []string{`allow login "203.0.113.9"`, "auth", `reset login "203.0.113.9"`}; !slices.Equal(e.calls, want) {
 		t.Errorf("urutan %q", e.calls)
 	}
 	if !strings.Contains(e.log.String(), "disetujui") || !strings.Contains(e.log.String(), "grant_id=wl_grant_acak") {
@@ -465,8 +465,7 @@ func TestPostBatasLogin(t *testing.T) {
 		retry  string
 		calls  int
 	}{
-		{core.BucketLogin, 1500 * time.Millisecond, "2", 1}, // IP yang diblokir tidak menghabiskan jatah global
-		{core.BucketLoginGlobal, 30 * time.Second, "30", 2},
+		{core.BucketLogin, 1500 * time.Millisecond, "2", 1},
 		{core.BucketLogin, 0, "1", 1},
 	} {
 		e := newEnv(t)
@@ -493,7 +492,7 @@ func TestPostLoginSalah(t *testing.T) {
 		if p.Username != c[0] {
 			t.Errorf("username %q", p.Username)
 		}
-		if want := []string{`allow login "203.0.113.9"`, `allow login_global ""`, "auth"}; !slices.Equal(e.calls, want) {
+		if want := []string{`allow login "203.0.113.9"`, "auth"}; !slices.Equal(e.calls, want) {
 			t.Errorf("urutan %q", e.calls)
 		}
 		if !strings.Contains(e.log.String(), "login gagal") || !strings.Contains(e.log.String(), "203.0.113.9") {

@@ -202,3 +202,14 @@ const (
 	DecisionApprove = "approve"
 	DecisionDeny    = "deny"
 )
+
+// RefreshReuseGrace: refresh token lama yang datang lagi secepat ini setelah
+// diputar dianggap refresh ganda dari klien yang sama, bukan token bocor.
+// Tetap ditolak, tetapi grant tidak dicabut.
+const RefreshReuseGrace = 10 * time.Second
+
+// JustRotated melaporkan apakah refresh token diputar kurang dari
+// RefreshReuseGrace yang lalu.
+func (t TokenPair) JustRotated(now time.Time) bool {
+	return !t.RotatedAt.IsZero() && now.Before(t.RotatedAt.Add(RefreshReuseGrace))
+}

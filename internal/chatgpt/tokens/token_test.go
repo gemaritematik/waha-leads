@@ -74,9 +74,12 @@ func (f *fakeStore) CreateGrant(context.Context, core.Grant, core.AuthCode) erro
 	panic("tidak dipakai paket ini")
 }
 
-func (f *fakeStore) ConsumeCode(_ context.Context, hash, clientID string, now time.Time) (core.Grant, core.AuthCode, error) {
+func (f *fakeStore) ConsumeCode(ctx context.Context, hash, clientID string, now time.Time) (core.Grant, core.AuthCode, error) {
 	done, err := f.enter("ConsumeCode")
 	defer done()
+	if err == nil {
+		err = ctx.Err() // seperti transaksi SQL: context batal = tidak ada perubahan
+	}
 	if err != nil {
 		return core.Grant{}, core.AuthCode{}, err
 	}
@@ -147,6 +150,9 @@ func (f *fakeStore) RotateRefresh(_ context.Context, hash, clientID string, next
 	}
 	if !f.grants[t.GrantID].RevokedAt.IsZero() {
 		return core.ErrRevoked
+	}
+	if t.JustRotated(now) {
+		return core.ErrJustRotated
 	}
 	if !t.RotatedAt.IsZero() {
 		f.revokeLocked(t.GrantID, core.RevokedRefreshReused, now)
@@ -755,6 +761,13 @@ func TestRefreshDipakaiUlangMencabutGrant(t *testing.T) {
 		// Klien lain tidak bisa memicu pencabutan.
 		wantError(t, e.token(with(refreshForm(old.RefreshToken), "client_id", "klien-b")), 400, "invalid_grant")
 		e.wantRevoked("")
+		// Refresh ganda yang hampir bersamaan ditolak, tetapi sambungan tetap hidup.
+		wantError(t, e.token(refreshForm(old.RefreshToken)), 400, "invalid_grant")
+		e.wantRevoked("")
+		if _, err := e.svc.VerifyAccess(t.Context(), next.AccessToken); err != nil {
+			t.Errorf("sambungan putus karena refresh ganda: %v", err)
+		}
+		e.now = e.now.Add(core.RefreshReuseGrace)
 		if late {
 			e.now = e.now.Add(31 * 24 * time.Hour)
 		}
@@ -767,11 +780,24 @@ func TestRefreshDipakaiUlangMencabutGrant(t *testing.T) {
 	}
 }
 
+func TestKodeDipakaiUlangKoneksiTerputus(t *testing.T) {
+	e := newEnv(t)
+	code := e.code()
+	e.okToken(codeForm(code))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r := httptest.NewRequest("POST", "/x", strings.NewReader(codeForm(code).Encode())).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	e.svc.TokenHandler().ServeHTTP(httptest.NewRecorder(), r)
+	e.wantRevoked(core.RevokedCodeReused)
+}
+
 // Pencabutan tetap terjadi walaupun klien sudah memutus koneksi.
 func TestRefreshDipakaiUlangKoneksiTerputus(t *testing.T) {
 	e := newEnv(t)
 	old := e.issue()
 	e.okToken(refreshForm(old.RefreshToken))
+	e.now = e.now.Add(core.RefreshReuseGrace)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r := httptest.NewRequest("POST", "/x", strings.NewReader(refreshForm(old.RefreshToken).Encode())).WithContext(ctx)
@@ -802,7 +828,7 @@ func TestRefreshBersamaan(t *testing.T) {
 	if n := parallel(func() int { return e.token(refreshForm(tok.RefreshToken)).Code }); n != 1 {
 		t.Errorf("%d refresh berhasil, mau 1", n)
 	}
-	e.wantRevoked(core.RevokedRefreshReused)
+	e.wantRevoked("")
 }
 
 // ---- Akun, issuer, dan gangguan ----
@@ -880,6 +906,7 @@ func TestGangguanInternal(t *testing.T) {
 		e := newEnv(t)
 		tok := e.issue()
 		e.okToken(refreshForm(tok.RefreshToken))
+		e.now = e.now.Add(core.RefreshReuseGrace)
 		e.breakAt("RevokeGrant")
 		wantError(t, e.token(refreshForm(tok.RefreshToken)), 500, "server_error")
 	})

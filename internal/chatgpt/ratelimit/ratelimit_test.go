@@ -102,10 +102,10 @@ func TestKunciIP(t *testing.T) {
 func TestMemoriTerbatas(t *testing.T) {
 	const keys = 50
 	l, c := newTest(map[core.Bucket]core.Limit{
-		core.BucketLogin:       {Max: 1, Per: time.Minute},
-		core.BucketLoginGlobal: {Max: 1, Per: time.Minute},
+		core.BucketLogin: {Max: 1, Per: time.Minute},
+		core.BucketToken: {Max: 1, Per: time.Minute},
 	}, keys)
-	want(t, l, core.BucketLoginGlobal, "", true, 0)
+	want(t, l, core.BucketToken, "", true, 0)
 	want(t, l, core.BucketLogin, "penyerang", true, 0)
 	for i := range 20 * keys {
 		l.Allow(core.BucketLogin, fmt.Sprintf("ip-%d", i))
@@ -116,8 +116,8 @@ func TestMemoriTerbatas(t *testing.T) {
 	if len(b.entries) != keys || b.recent.Len() != keys {
 		t.Errorf("kunci = %d, daftar = %d, mau %d", len(b.entries), b.recent.Len(), keys)
 	}
-	// Banjir kunci di bucket login tidak menghapus hitungan global.
-	want(t, l, core.BucketLoginGlobal, "", false, time.Minute)
+	// Banjir kunci di bucket login tidak menghapus hitungan bucket lain.
+	want(t, l, core.BucketToken, "", false, time.Minute)
 
 	// Kunci lama dibuang begitu waktunya lewat.
 	c.advance(time.Minute)

@@ -25,7 +25,7 @@ func NewChatGPT(ctx context.Context, a *app.App) *chatgpt.Module {
 		Permissions: []string{
 			"Membaca chat WhatsApp dan data leads di semua nomor yang tersambung.",
 			"Menambah dan mengubah data leads, serta menambah file siap kirim.",
-			"Mengirim pesan WhatsApp atas nama Anda, dua langkah: pratinjau dulu, lalu kirim setelah Anda setujui di ChatGPT.",
+			"Mengirim pesan WhatsApp atas nama Anda. ChatGPT diminta menunjukkan pratinjau dan menunggu persetujuan Anda, tetapi server tidak bisa memastikannya: jangan matikan konfirmasi tool di ChatGPT.",
 			"Tidak bisa menambah, mematikan, atau mengatur nomor WhatsApp.",
 		},
 		DB:    a.Store.DB(),

@@ -91,9 +91,6 @@ func (h *handler) submit(w http.ResponseWriter, r *http.Request, req core.Author
 	}
 
 	ok, retry := h.d.Limiter.Allow(core.BucketLogin, ip)
-	if ok {
-		ok, retry = h.d.Limiter.Allow(core.BucketLoginGlobal, "")
-	}
 	if !ok {
 		log.Warn("chatgpt: login gagal", "alasan", "batas_laju")
 		w.Header().Set("Retry-After", retrySeconds(retry))

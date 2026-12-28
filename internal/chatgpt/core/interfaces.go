@@ -37,10 +37,11 @@ type Store interface {
 // ClientStore menyimpan klien terdaftar.
 type ClientStore interface {
 	// CreateClient menyimpan klien. Bila sudah ada maxClients klien, satu klien
-	// tertua yang belum pernah dipakai, tidak punya grant, dan dibuat sebelum
-	// evictBefore dihapus untuk memberi tempat; tidak ada = ErrClientLimit.
-	// Semuanya dalam satu transaksi.
-	CreateClient(ctx context.Context, c Client, maxClients int, evictBefore time.Time) error
+	// yang belum pernah dipakai dan tidak punya grant dihapus untuk memberi
+	// tempat: yang tertua dari jaringan (IPv4, atau IPv6 /64) dengan klien
+	// seperti itu terbanyak. Tidak ada = ErrClientLimit. Semuanya dalam satu
+	// transaksi.
+	CreateClient(ctx context.Context, c Client, maxClients int) error
 	// GetClient: tidak ada = ErrNotFound.
 	GetClient(ctx context.Context, id string) (Client, error)
 	// TouchClient mengisi LastUsedAt. Klien tidak ada = nil.
@@ -72,6 +73,7 @@ type GrantStore interface {
 	// RotateRefresh mengganti refresh token lama dengan next, dalam satu transaksi:
 	//   - hash tidak ada, atau grant-nya milik klien lain: ErrNotFound, tanpa perubahan
 	//   - grant sudah dicabut: ErrRevoked
+	//   - baru saja diputar (TokenPair.JustRotated): ErrJustRotated, tanpa perubahan
 	//   - sudah pernah diputar: cabut grant (RevokedRefreshReused) lalu ErrReused
 	//   - refresh token kedaluwarsa (RefreshExpiresAt <= now): ErrExpired
 	//   - selain itu: isi RotatedAt baris lama dan simpan next
@@ -190,11 +192,10 @@ type AccessVerifier interface {
 type Bucket string
 
 const (
-	BucketRegister    Bucket = "register"     // kunci: IP
-	BucketLogin       Bucket = "login"        // kunci: IP
-	BucketLoginGlobal Bucket = "login_global" // kunci: "" (semua IP)
-	BucketToken       Bucket = "token"        // kunci: IP; token dan revoke
-	BucketMCP         Bucket = "mcp"          // kunci: Principal.GrantID
+	BucketRegister Bucket = "register" // kunci: IP
+	BucketLogin    Bucket = "login"    // kunci: IP
+	BucketToken    Bucket = "token"    // kunci: IP; token dan revoke
+	BucketMCP      Bucket = "mcp"      // kunci: Principal.GrantID
 )
 
 // Limit adalah jumlah permintaan per jangka waktu.
@@ -206,11 +207,10 @@ type Limit struct {
 // DefaultLimits adalah batas bawaan.
 func DefaultLimits() map[Bucket]Limit {
 	return map[Bucket]Limit{
-		BucketRegister:    {10, time.Minute},
-		BucketLogin:       {5, time.Minute},
-		BucketLoginGlobal: {30, time.Minute},
-		BucketToken:       {60, time.Minute},
-		BucketMCP:         {120, time.Minute},
+		BucketRegister: {10, time.Minute},
+		BucketLogin:    {5, time.Minute},
+		BucketToken:    {60, time.Minute},
+		BucketMCP:      {120, time.Minute},
 	}
 }
 

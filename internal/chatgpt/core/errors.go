@@ -8,10 +8,12 @@ import (
 
 // Error dari Store.
 var (
-	ErrNotFound    = errors.New("chatgpt: tidak ditemukan")
-	ErrRevoked     = errors.New("chatgpt: grant sudah dicabut")
-	ErrExpired     = errors.New("chatgpt: sudah kedaluwarsa")
-	ErrReused      = errors.New("chatgpt: sudah pernah dipakai, grant dicabut")
+	ErrNotFound = errors.New("chatgpt: tidak ditemukan")
+	ErrRevoked  = errors.New("chatgpt: grant sudah dicabut")
+	ErrExpired  = errors.New("chatgpt: sudah kedaluwarsa")
+	ErrReused   = errors.New("chatgpt: sudah pernah dipakai, grant dicabut")
+	// ErrJustRotated: refresh token baru saja diputar; ditolak, grant tetap hidup.
+	ErrJustRotated = errors.New("chatgpt: refresh token baru saja diputar")
 	ErrClientLimit = errors.New("chatgpt: jumlah klien mencapai batas")
 )
 

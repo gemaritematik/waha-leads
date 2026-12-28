@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"time"
 
 	"github.com/sodikinnaa/waha-leads/internal/chatgpt/core"
 )
@@ -25,7 +26,11 @@ func (s *Service) exchange(ctx context.Context, log *slog.Logger, client core.Cl
 	}
 
 	now := s.d.Now()
-	grant, saved, err := s.d.Grants.ConsumeCode(ctx, s.d.Secrets.Hash(code), client.ID, now)
+	// Tidak ikut batal bila klien memutus koneksi: pencabutan karena kode dipakai
+	// ulang terjadi di dalam ConsumeCode dan tidak boleh bisa dihindari.
+	consumeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	grant, saved, err := s.d.Grants.ConsumeCode(consumeCtx, s.d.Secrets.Hash(code), client.ID, now)
 	switch {
 	case errors.Is(err, core.ErrReused):
 		log.WarnContext(ctx, "chatgpt: grant dicabut", "alasan", core.RevokedCodeReused)
