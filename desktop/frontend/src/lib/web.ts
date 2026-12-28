@@ -141,6 +141,7 @@ export const webApi: Api = {
   QR: (server, session) => request("GET", `/api/sessions/${enc(server)}/${enc(session)}/qr`),
   SessionAction: (server, session, action) =>
     request("POST", `/api/sessions/${enc(server)}/${enc(session)}/${enc(action)}`),
+  EnableChatStore: (server, session) => request("POST", `/api/sessions/${enc(server)}/${enc(session)}/store`),
   SetWebhook: (server, session, on) => request("POST", `/api/sessions/${enc(server)}/${enc(session)}/webhook`, { on }),
   Servers: () => request("GET", "/api/servers"),
   AddServer: (input) => request("POST", "/api/servers", input),

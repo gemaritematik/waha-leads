@@ -300,6 +300,8 @@ export interface InboxChats {
   chats: InboxChat[];
   /** Nomor yang gagal dibaca (sesi mati, WAHA lambat). */
   warnings: string[];
+  /** Nomor yang penyimpanan chatnya (store NOWEB) belum aktif. */
+  need_store?: Account[];
 }
 
 export interface InboxRoom {
@@ -522,6 +524,7 @@ export interface Api {
   CreateSession(server: string, session: string): Promise<void>;
   QR(server: string, session: string): Promise<QR>;
   SessionAction(server: string, session: string, action: string): Promise<void>;
+  EnableChatStore(server: string, session: string): Promise<void>;
   SetWebhook(server: string, session: string, on: boolean): Promise<{ webhook: string }>;
   Servers(): Promise<ServerInfo[]>;
   AddServer(input: ServerInput): Promise<ServerSaved>;
