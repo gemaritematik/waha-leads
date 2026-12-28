@@ -519,6 +519,17 @@ func (a *App) McpInfo() (*McpInfo, error) {
 	return &out, a.call(http.MethodGet, "/api/mcp", nil, &out)
 }
 
+// ---- ChatGPT ----
+
+func (a *App) ChatGPTInfo() (any, error) {
+	var out any
+	return out, a.call(http.MethodGet, "/api/chatgpt", nil, &out)
+}
+
+func (a *App) DisconnectChatGPT(id string) error {
+	return a.call(http.MethodDelete, "/api/chatgpt/connections/"+url.PathEscape(id), nil, nil)
+}
+
 // ---- HTTP ----
 
 func (a *App) call(method, path string, body, out any) error {

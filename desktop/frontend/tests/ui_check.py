@@ -69,13 +69,13 @@ def main() -> int:
         def change_status():
             page.locator("aside nav").get_by_text("Leads", exact=True).click()
             expect(row(page, "Rumah Belajar Nusa")).to_have_count(1)
-            belum, deal = tab_count(page, "Belum dichat"), tab_count(page, "Deal")
+            belum, closing = tab_count(page, "Belum dichat"), tab_count(page, "Closing")
             row(page, "Rumah Belajar Nusa").click()
             expect(page.locator("aside").get_by_text("Rumah Belajar Nusa")).to_be_visible()
             page.select_option("#status", "deal")
-            expect(row(page, "Rumah Belajar Nusa").locator("td").nth(2)).to_have_text("Deal")
+            expect(row(page, "Rumah Belajar Nusa").locator("td").nth(7)).to_have_text("Closing")
             expect(tab(page, "Belum dichat")).to_have_text(re.compile(rf"{belum - 1}$"))
-            expect(tab(page, "Deal")).to_have_text(re.compile(rf"{deal + 1}$"))
+            expect(tab(page, "Closing")).to_have_text(re.compile(rf"{closing + 1}$"))
 
         check("ubah status: tabel dan angka tab ikut berubah", change_status)
 
@@ -103,7 +103,7 @@ def main() -> int:
             tomorrow = datetime.now(WIB) + timedelta(days=1)
             page.get_by_role("button", name="Besok").click()
             expect(page.locator("#fu")).to_have_value(tomorrow.strftime("%Y-%m-%d"))
-            cell = row(page, "Rumah Belajar Nusa").locator("td").nth(3)
+            cell = row(page, "Rumah Belajar Nusa").locator("td").nth(8)
             expect(cell).to_contain_text(str(tomorrow.day))
             page.get_by_role("button", name="Hapus jadwal").click()
             expect(page.locator("#fu")).to_have_value("")
@@ -133,7 +133,7 @@ def main() -> int:
             rows = page.locator("tbody tr")
             expect(rows).to_have_count(n)
             for i in range(n):
-                expect(rows.nth(i).locator("td").nth(2)).to_have_text("Minat")
+                expect(rows.nth(i).locator("td").nth(7)).to_have_text("Minat")
             tab(page, "Semua").click()
             expect(rows).to_have_count(tab_count(page, "Semua"))
 
@@ -194,6 +194,20 @@ def main() -> int:
             expect(row(page, "vps2")).to_have_count(0)
 
         check("server: gagal tes, simpan tanpa tes, hapus", servers)
+
+        # ---- ChatGPT ----
+        def chatgpt():
+            page.locator("aside nav").get_by_text("ChatGPT", exact=True).click()
+            expect(page.get_by_text("https://leads.contoh.id/mcp/chatgpt")).to_be_visible()
+            expect(row(page, "ChatGPT")).to_have_count(1)
+            row(page, "ChatGPT").get_by_role("button", name="Putuskan").click()
+            page.get_by_role("dialog").get_by_role("button", name="Batal").click()
+            expect(row(page, "ChatGPT")).to_have_count(1)
+            row(page, "ChatGPT").get_by_role("button", name="Putuskan").click()
+            page.get_by_role("dialog").get_by_role("button", name="Putuskan").click()
+            expect(page.get_by_text("Belum ada sambungan.")).to_be_visible()
+
+        check("chatgpt: URL tampil, putuskan sambungan", chatgpt)
 
         # ---- Logout ----
         def logout():

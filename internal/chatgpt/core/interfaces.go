@@ -89,6 +89,10 @@ type GrantStore interface {
 	// (RevokedByClient). Tidak dikenal atau milik klien lain = nil tanpa perubahan.
 	RevokeToken(ctx context.Context, tokenHash, clientID string, now time.Time) error
 
+	// ListConnections mengembalikan grant yang belum dicabut dan masih punya
+	// refresh token yang berlaku, terbaru dulu.
+	ListConnections(ctx context.Context, now time.Time) ([]Connection, error)
+
 	// RevokeGrant mencabut satu grant. Yang sudah dicabut tidak ditimpa. Tidak ada = nil.
 	RevokeGrant(ctx context.Context, grantID, reason string, now time.Time) error
 

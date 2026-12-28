@@ -13,7 +13,7 @@ export const STATUSES: { value: Status; label: string }[] = [
   { value: "membalas", label: "Membalas" },
   { value: "minat", label: "Minat" },
   { value: "tidak_minat", label: "Tidak minat" },
-  { value: "deal", label: "Deal" },
+  { value: "deal", label: "Closing" },
 ];
 
 export const statusLabel = (s: string) => STATUSES.find((x) => x.value === s)?.label ?? s;
@@ -401,6 +401,21 @@ export interface McpEndpoint {
   connector_url?: string;
 }
 
+/** Sambungan ChatGPT yang masih aktif. last_used_at 0 = belum pernah dipakai. */
+export interface ChatGPTConnection {
+  id: string;
+  name: string;
+  created_at: number;
+  last_used_at: number;
+}
+
+export interface ChatGPTInfo {
+  /** unavailable = dinyalakan, tapi pengaturan servernya salah. */
+  status: "ready" | "disabled" | "unavailable";
+  url: string;
+  connections: ChatGPTConnection[];
+}
+
 export interface McpInfo {
   endpoints: McpEndpoint[];
 }
@@ -513,6 +528,8 @@ export interface Api {
   UpdateServer(name: string, input: ServerInput): Promise<ServerSaved>;
   DeleteServer(name: string): Promise<void>;
   McpInfo(): Promise<McpInfo>;
+  ChatGPTInfo(): Promise<ChatGPTInfo>;
+  DisconnectChatGPT(id: string): Promise<void>;
   /** session kosong = nomor yang memegang leads tujuan. */
   PrepareMessage(to: string, text: string, server: string, session: string): Promise<SendPreview>;
   ConfirmMessage(code: string): Promise<SendResult>;

@@ -321,6 +321,10 @@ function mockChats(server: string, session: string): InboxChat[] {
 const wait = <T,>(v: T, ms = 150) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
 let loggedIn = false;
 
+let chatgptConnections = [
+  { id: "g1", name: "ChatGPT", created_at: Math.floor(Date.now() / 1000) - 2 * 86400, last_used_at: Math.floor(Date.now() / 1000) - 600 },
+];
+
 export const mockApi: Api = {
   GetSettings: () => wait({ baseUrl: "https://leads.example.com", username: "admin" }),
   Login: async (_b, _u, p) => {
@@ -598,6 +602,11 @@ export const mockApi: Api = {
       failed: 0,
       remaining_unchecked: leads.filter((l) => !l.wa_check).length,
     };
+  },
+  ChatGPTInfo: () => wait({ status: "ready" as const, url: "https://leads.contoh.id/mcp/chatgpt", connections: chatgptConnections }),
+  DisconnectChatGPT: async (id) => {
+    await wait(null);
+    chatgptConnections = chatgptConnections.filter((c) => c.id !== id);
   },
   McpInfo: () =>
     wait({

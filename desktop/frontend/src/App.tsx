@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { AccountsPage } from "@/pages/accounts";
 import { AutoSendPage } from "@/pages/autosend";
 import { ChatPage } from "@/pages/chat";
+import { ChatGPTPage } from "@/pages/chatgpt";
 import { FilesPage } from "@/pages/files";
 import { FollowupsPage } from "@/pages/followups";
 import { LeadsPage } from "@/pages/leads";
@@ -17,7 +18,7 @@ import { ServersPage } from "@/pages/servers";
 import { StatsPage } from "@/pages/stats";
 import { TemplatesPage } from "@/pages/templates";
 
-type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "recap" | "accounts" | "servers" | "mcp";
+type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "recap" | "accounts" | "servers" | "chatgpt" | "mcp";
 
 export default function App() {
   // Web: tetap masuk setelah refresh selama token di sessionStorage masih ada.
@@ -94,7 +95,7 @@ export default function App() {
             <div className="text-ink-3">Admin leads</div>
           </div>
           <nav className="space-y-0.5">
-            {[...nav, { id: "servers" as Page, label: "Server WAHA", badge: null }, { id: "mcp" as Page, label: "Akses MCP", badge: null }].map((n) => (
+            {[...nav, { id: "servers" as Page, label: "Server WAHA", badge: null }, { id: "chatgpt" as Page, label: "ChatGPT", badge: null }, { id: "mcp" as Page, label: "Akses MCP", badge: null }].map((n) => (
               <button
                 key={n.id}
                 onClick={() => {
@@ -141,6 +142,7 @@ export default function App() {
           {page === "recap" && <RecapPage />}
           {page === "accounts" && <AccountsPage onGoServers={() => setPage("servers")} />}
           {page === "servers" && <ServersPage onChanged={refreshServers} />}
+          {page === "chatgpt" && <ChatGPTPage />}
           {page === "mcp" && <McpPage />}
         </main>
       </div>
