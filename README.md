@@ -31,7 +31,7 @@ Harian:
 10. `update_lead`: ubah status, catatan, jadwal follow up, dan nomor WA pemegang
 11. `list_leads`: daftar leads dengan filter status, kata kunci, dan nomor WA, plus jumlah leads per nomor
 
-Admin: `create_session` (buat nomor baru + QR), `get_qr`, `start_session`, `restart_session`, `set_webhook`, `stop_session`, dan `delete_session` (tiga terakhir wajib `confirm=true`). Di ChatGPT, `get_qr` bernama `get_session_qr`; `set_webhook` dan `stop_session` tidak ada.
+Admin: `create_session` (buat nomor baru + QR), `get_qr`, `start_session`, `restart_session`, `set_webhook`, `stop_session`, dan `delete_session`. `set_webhook` dan `stop_session` wajib `confirm=true`; `delete_session` dua langkah seperti `send_message`: panggilan pertama hanya pratinjau + `confirm_code` (10 menit, sekali pakai, hanya untuk sesi itu). Sesi yang QR-nya tidak sempat di-scan berstatus `FAILED` dan dipulihkan dengan `restart_session`. Di ChatGPT, `get_qr` bernama `get_session_qr`; `set_webhook` dan `stop_session` tidak ada.
 
 Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_numbers`, `list_files`, `upload_file`, `recap`, dan `recap_history` (dijelaskan di bawah).
 

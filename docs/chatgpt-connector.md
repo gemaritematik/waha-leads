@@ -358,7 +358,8 @@ File: `internal/store/store.go` (accessor `DB() *sql.DB`), `internal/httpapi/cha
 - Handler MCP: `mcptools.NewChatGPTServer(a)` dengan opsi yang sama seperti `/mcp` (batas badan, `WithAllowedHosts`, stateless).
 - `httpapi.Handler` memasang modul (`Mount`), dan `main` menjalankan `go modul.Run(ctx)` dengan context yang selesai saat berhenti.
 - `Permissions` harus jujur: membaca chat dan leads, mengubah leads dan menambah file, mengirim pesan WhatsApp. `confirm_code` diberikan
-  ke model, jadi server tidak bisa memastikan pemilik sudah melihat pratinjau; halaman persetujuan harus mengatakannya. Menambah dan menghapus nomor WhatsApp juga disebut.
+  ke model, jadi server tidak bisa memastikan pemilik sudah melihat pratinjau; halaman persetujuan harus mengatakannya. Menambah dan menghapus nomor WhatsApp juga disebut;
+  `delete_session` memakai pola `confirm_code` yang sama, terikat ke server + sesi.
 - `flow_test.go`: alur penuh lewat HTTP dengan SQLite asli: 401 → metadata → register → authorize → token → MCP → refresh → pemakaian ulang →
   ganti password → 401. Pastikan `/mcp`, `/mcp/admin`, dan `/mcp/k/{token}` tidak berubah.
 - Yang perlu dicek di server **sebelum merge** (connector langsung aktif setelah deploy): nginx meneruskan `/.well-known/oauth-*` ke aplikasi (sebagian konfigurasi mencegat

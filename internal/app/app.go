@@ -47,6 +47,7 @@ type App struct {
 
 	mu      sync.Mutex
 	pending map[string]pendingSend
+	deletes map[string]pendingDelete // hapus sesi yang menunggu konfirmasi
 
 	// Halaman Chat: cache daftar nomor dan nomor di balik @lid.
 	inbox inboxCache

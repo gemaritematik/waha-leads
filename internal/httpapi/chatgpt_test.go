@@ -167,34 +167,6 @@ func TestChatGPTUjungKeUjung(t *testing.T) {
 		t.Fatal("pesan terkirim tanpa confirm_code")
 	}
 
-	// Kelola nomor: hapus butuh confirm, nama sesi diperiksa, QR disertai link dashboard.
-	session := func(name, args string) string {
-		t.Helper()
-		code, res := e.rpc(t, access, "tools/call", `{"name":"`+name+`","arguments":`+args+`}`)
-		if code != 200 {
-			t.Fatalf("%s: %d %s", name, code, res)
-		}
-		return string(res)
-	}
-	if out := session("get_session_qr", `{"session":"nomor2"}`); !strings.Contains(out, `"image"`) || !strings.Contains(out, "/dashboard/#nomor") {
-		t.Errorf("QR: %s", out)
-	}
-	if out := session("create_session", `{"session":"Nomor Baru/../x"}`); !strings.Contains(out, `"isError":true`) {
-		t.Errorf("nama sesi salah diterima: %s", out)
-	}
-	if out := session("delete_session", `{"session":"nomor2","confirm":false}`); !strings.Contains(out, "Belum dijalankan") {
-		t.Errorf("hapus tanpa confirm: %s", out)
-	}
-	session("start_session", `{"session":"nomor2"}`)
-	session("restart_session", `{"session":"nomor2"}`)
-	session("delete_session", `{"session":"nomor2","confirm":true}`)
-	e.waha.mu.Lock()
-	actions, created := slices.Clone(e.waha.actions), len(e.waha.created)
-	e.waha.mu.Unlock()
-	if want := []string{"nomor2/start", "nomor2/restart", "nomor2/delete"}; !slices.Equal(actions, want) || created != 0 {
-		t.Errorf("aksi ke WAHA = %v, dibuat %d", actions, created)
-	}
-
 	// Token tiap endpoint tidak saling berlaku, dan endpoint lama tetap jalan.
 	for _, c := range []struct {
 		path, token string

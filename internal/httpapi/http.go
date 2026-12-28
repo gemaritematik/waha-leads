@@ -447,7 +447,7 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 	return mux
 }
 
-// mcpHandler membuat endpoint MCP. admin = true menambah tools kelola sesi.
+// mcpHandler menyajikan satu server MCP (tools) di path.
 func mcpHandler(a *app.App, tools *server.MCPServer, path string) http.Handler {
 	// upload_file menerima base64 di badan request: batas bawaan 4 MB dinaikkan
 	// supaya muat file sebesar app.MaxFileSize (base64 + baris baru).

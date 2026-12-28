@@ -43,6 +43,9 @@ type fakeWAHA struct {
 	// dropReply: sendText diterima (tercatat di sent), tapi koneksi diputus
 	// sebelum dijawab.
 	dropReply bool
+	// statuses: status sesi per nama ("MISSING" = tidak ada). Kalau terisi, QR
+	// hanya ada di SCAN_QR_CODE, seperti WAHA asli.
+	statuses  map[string]string
 	needStore bool // chat ditolak sampai store NOWEB sesi itu aktif
 }
 
@@ -64,6 +67,12 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		status := "WORKING"
 		if f.down[r.PathValue("name")] {
 			status = "FAILED"
+		}
+		if st := f.statuses[r.PathValue("name")]; st == "MISSING" {
+			http.Error(w, `{"message":"Session not found"}`, 404)
+			return
+		} else if st != "" {
+			status = st
 		}
 		json.NewEncoder(w).Encode(map[string]any{"name": r.PathValue("name"), "status": status, "config": f.configs[r.PathValue("name")]})
 	})
@@ -180,6 +189,13 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		json.NewEncoder(w).Encode(map[string]any{"name": body["name"], "status": "STARTING"})
 	})
 	mux.HandleFunc("GET /api/{session}/auth/qr", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		st := f.statuses[r.PathValue("session")]
+		f.mu.Unlock()
+		if st != "" && st != "SCAN_QR_CODE" {
+			http.Error(w, `{"error":"Session status is not as expected"}`, 422)
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]any{"mimetype": "image/png", "data": "iVBORw0KGgo="})
 	})
 	mux.HandleFunc("POST /api/sessions/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
