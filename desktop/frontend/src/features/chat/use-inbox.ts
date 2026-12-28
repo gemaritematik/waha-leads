@@ -12,6 +12,7 @@ export function useInbox() {
   const [filter, setFilter] = useState(""); // "" = semua nomor, selain itu "server/session"
   const [chats, setChats] = useState<InboxChat[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [needStore, setNeedStore] = useState<Account[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -37,6 +38,7 @@ export function useInbox() {
         const r = await guard(api.InboxChats(fServer, fSession));
         setChats(r.chats ?? []);
         setWarnings(r.warnings ?? []);
+        setNeedStore(r.need_store ?? []);
         setError("");
       } catch (e) {
         setError(errorText(e));
@@ -59,5 +61,5 @@ export function useInbox() {
 
   const multi = !fSession && (accounts?.length ?? 0) > 1;
 
-  return { accounts, filter, setFilter, multi, chats, setChats, warnings, error, loading, reload: () => void load() };
+  return { accounts, filter, setFilter, multi, chats, setChats, warnings, needStore, error, loading, reload: () => void load() };
 }

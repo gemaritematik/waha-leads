@@ -28,12 +28,12 @@ func registerInbox(mux *http.ServeMux, a *app.App, adminOnly func(http.HandlerFu
 	}))
 	mux.Handle("GET /api/inbox/chats", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		chats, warnings, err := a.InboxChats(r.Context(), q.Get("server"), q.Get("session"), limit(r))
+		chats, warnings, needStore, err := a.InboxChats(r.Context(), q.Get("server"), q.Get("session"), limit(r))
 		if err != nil {
 			inboxErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"chats": chats, "warnings": warnings})
+		writeJSON(w, http.StatusOK, map[string]any{"chats": chats, "warnings": warnings, "need_store": needStore})
 	}))
 	mux.Handle("GET /api/inbox/messages", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

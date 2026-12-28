@@ -402,6 +402,7 @@ export const mockApi: Api = {
         ).join("")}</svg>`,
       ),
     }),
+  EnableChatStore: () => wait(undefined, 500),
   SetWebhook: async (server, session, on) => {
     accounts = accounts.map((a) => (a.server === server && a.session === session ? { ...a, webhook: on ? "on" : "off" } : a));
     return wait({ webhook: on ? "on" : "off" }, 500);

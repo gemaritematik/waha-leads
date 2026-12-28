@@ -7,6 +7,7 @@ import { NativeSelect } from "@/components/ui/input";
 import { accountLabel } from "@/lib/accounts";
 import type { Account, InboxChat } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { StoreNotice } from "./store-notice";
 import { ChatListItem } from "./chat-list-item";
 import { accKey, chatKey, displayName } from "./identity";
 
@@ -28,6 +29,7 @@ export function ChatList({
   onReload,
   error,
   warnings,
+  needStore,
   activeKey,
   onOpen,
 }: {
@@ -41,6 +43,8 @@ export function ChatList({
   onReload: () => void;
   error: string;
   warnings: string[];
+  /** Nomor yang penyimpanan chatnya belum aktif. */
+  needStore: Account[];
   activeKey: string;
   onOpen: (c: InboxChat) => void;
 }) {
@@ -153,6 +157,8 @@ export function ChatList({
           </div>
         )
       )}
+
+      <StoreNotice accounts={needStore} onDone={onReload} />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {visible.map((c) => (

@@ -87,6 +87,7 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
         onReload={inbox.reload}
         error={inbox.error}
         warnings={inbox.warnings}
+        needStore={inbox.needStore}
         activeKey={room.key}
         onOpen={openChat}
       />

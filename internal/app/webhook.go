@@ -159,3 +159,38 @@ func (a *App) SetWebhook(ctx context.Context, server, session string, on bool) (
 	}
 	return WebhookOff, nil
 }
+
+// EnableChatStore menyalakan penyimpanan chat (store NOWEB) di sesi yang sudah
+// ada. Config lain dibiarkan. WAHA me-restart sesi yang sedang jalan.
+func (a *App) EnableChatStore(ctx context.Context, server, session string) error {
+	defer a.resetInbox()
+	_, c, err := a.Client(server)
+	if err != nil {
+		return err
+	}
+	s, err := c.GetSession(ctx, session)
+	if err != nil {
+		return fmt.Errorf("baca sesi %s: %w", session, err)
+	}
+	cfg, _, err := parseConfig(s.Config)
+	if err != nil {
+		return err
+	}
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	noweb, _ := cfg["noweb"].(map[string]any)
+	if noweb == nil {
+		noweb = map[string]any{}
+	}
+	st, _ := noweb["store"].(map[string]any)
+	if on, _ := st["enabled"].(bool); on {
+		return nil // sudah aktif, tidak perlu restart sesi
+	}
+	noweb["store"] = waha.NowebStore()
+	cfg["noweb"] = noweb
+	if err := c.UpdateSessionConfig(ctx, session, cfg); err != nil {
+		return fmt.Errorf("perbarui config sesi %s: %w", session, err)
+	}
+	return nil
+}

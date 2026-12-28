@@ -43,6 +43,7 @@ type fakeWAHA struct {
 	// dropReply: sendText diterima (tercatat di sent), tapi koneksi diputus
 	// sebelum dijawab.
 	dropReply bool
+	needStore bool // chat ditolak sampai store NOWEB sesi itu aktif
 }
 
 func (f *fakeWAHA) handler(t *testing.T) http.Handler {
@@ -97,6 +98,15 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		json.NewEncoder(w).Encode(msgs)
 	})
 	mux.HandleFunc("GET /api/{session}/chats/overview", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		noweb, _ := f.configs[r.PathValue("session")]["noweb"].(map[string]any)
+		st, _ := noweb["store"].(map[string]any)
+		blocked := f.needStore && st["enabled"] != true
+		f.mu.Unlock()
+		if blocked {
+			http.Error(w, `{"message":"Enable NOWEB store \"config.noweb.store.enabled=True\""}`, 400)
+			return
+		}
 		old := time.Now().Add(-30 * time.Hour).Unix()
 		json.NewEncoder(w).Encode([]map[string]any{
 			{"id": "6282222222222@c.us", "name": "Bimbel A", "lastMessage": map[string]any{"timestamp": old, "fromMe": false, "body": "berapa harganya?"}},
@@ -1990,5 +2000,50 @@ func TestInbox(t *testing.T) {
 	}
 	if code := call("GET", "/api/inbox/chats?session=nomor1", nil, nil); code != 403 {
 		t.Fatalf("setelah webhook dilepas harus 403, dapat %d", code)
+	}
+}
+
+// Nomor lama tanpa store NOWEB: Chat menandainya, dan store bisa dinyalakan
+// tanpa mengubah config lain.
+func TestNyalakanPenyimpananChat(t *testing.T) {
+	e := setup(t)
+	e.app.Cfg.PublicURL = "https://leads.example.com"
+	e.app.Cfg.WebhookBaseURL = "https://leads.example.com"
+	e.waha.needStore = true
+	e.waha.configs = map[string]map[string]any{"nomor1": {
+		"metadata": map[string]any{"pemilik": "lain"}, "noweb": map[string]any{"markOnline": true},
+	}}
+	call := adminLogin(t, e)
+	call("POST", "/api/sessions/vps1/nomor1/webhook", map[string]bool{"on": true}, nil)
+
+	type inbox struct {
+		Chats     []app.InboxChat
+		Warnings  []string
+		NeedStore []app.Account `json:"need_store"`
+	}
+	var got inbox
+	call("GET", "/api/inbox/chats", nil, &got)
+	if len(got.Warnings) != 1 || len(got.NeedStore) != 1 || got.NeedStore[0].Session != "nomor1" || got.NeedStore[0].Server != "vps1" {
+		t.Fatalf("sebelum: %+v", got)
+	}
+
+	for range 2 { // yang kedua tidak me-restart sesi lagi
+		if code := call("POST", "/api/sessions/vps1/nomor1/store", nil, nil); code != 204 {
+			t.Fatalf("nyalakan: %d", code)
+		}
+	}
+	if e.waha.puts != 2 { // webhook + store
+		t.Errorf("puts = %d", e.waha.puts)
+	}
+	cfg := e.waha.configs["nomor1"]
+	hooks, _ := cfg["webhooks"].([]any)
+	noweb, _ := cfg["noweb"].(map[string]any)
+	if len(hooks) != 1 || cfg["metadata"] == nil || noweb["markOnline"] != true {
+		t.Errorf("config lain berubah: %+v", cfg)
+	}
+	got = inbox{}
+	call("GET", "/api/inbox/chats", nil, &got)
+	if len(got.Chats) != 2 || len(got.Warnings) != 0 || len(got.NeedStore) != 0 {
+		t.Errorf("sesudah: %+v", got)
 	}
 }

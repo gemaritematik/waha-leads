@@ -289,6 +289,10 @@ func (a *App) SetWebhook(server, session string, on bool) (map[string]string, er
 	return out, a.call(http.MethodPost, "/api/sessions/"+url.PathEscape(server)+"/"+url.PathEscape(session)+"/webhook", map[string]bool{"on": on}, &out)
 }
 
+func (a *App) EnableChatStore(server, session string) error {
+	return a.call(http.MethodPost, "/api/sessions/"+url.PathEscape(server)+"/"+url.PathEscape(session)+"/store", nil, nil)
+}
+
 func (a *App) SessionAction(server, session, action string) error {
 	return a.call(http.MethodPost, "/api/sessions/"+url.PathEscape(server)+"/"+url.PathEscape(session)+"/"+url.PathEscape(action), nil, nil)
 }

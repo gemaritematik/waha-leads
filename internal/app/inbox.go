@@ -138,8 +138,9 @@ func (a *App) chatPhone(ctx context.Context, c *waha.Client, server, session, ch
 }
 
 // InboxChats: chat pribadi terbaru dari satu nomor, atau dari semua nomor
-// Chat kalau session kosong. Nomor yang gagal dibaca masuk ke warnings.
-func (a *App) InboxChats(ctx context.Context, server, session string, limit int) ([]InboxChat, []string, error) {
+// Chat kalau session kosong. Nomor yang gagal dibaca masuk ke
+// warnings; yang gagal karena store NOWEB belum aktif juga masuk ke needStore.
+func (a *App) InboxChats(ctx context.Context, server, session string, limit int) (chats []InboxChat, warnings []string, needStore []Account, err error) {
 	if limit <= 0 {
 		limit = InboxDefaultChats
 	}
@@ -148,7 +149,7 @@ func (a *App) InboxChats(ctx context.Context, server, session string, limit int)
 	if session != "" {
 		acc, err := a.inboxAccount(ctx, server, session)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		targets = []Account{acc}
 	} else {
@@ -156,11 +157,11 @@ func (a *App) InboxChats(ctx context.Context, server, session string, limit int)
 	}
 
 	var (
-		mu       sync.Mutex
-		wg       sync.WaitGroup
-		out      = []InboxChat{}
-		warnings = []string{}
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		out = []InboxChat{}
 	)
+	warnings, needStore = []string{}, []Account{}
 	for _, t := range targets {
 		if t.Status != "WORKING" {
 			warnings = append(warnings, fmt.Sprintf("%s: sesi WhatsApp %s, perlu di-restart atau scan ulang di halaman Nomor WhatsApp", t.Session, t.Status))
@@ -174,6 +175,9 @@ func (a *App) InboxChats(ctx context.Context, server, session string, limit int)
 			defer mu.Unlock()
 			if err != nil {
 				warnings = append(warnings, inboxWarning(t.Session, err))
+				if storeOff(err) {
+					needStore = append(needStore, t)
+				}
 				return
 			}
 			out = append(out, list...)
@@ -182,15 +186,18 @@ func (a *App) InboxChats(ctx context.Context, server, session string, limit int)
 	wg.Wait()
 	sort.SliceStable(out, func(i, j int) bool { return out[i].LastAt > out[j].LastAt })
 	sort.Strings(warnings)
-	return out, warnings, nil
+	return out, warnings, needStore, nil
 }
+
+// storeOff: WAHA menolak karena store NOWEB belum aktif di sesi itu.
+func storeOff(err error) bool { return strings.Contains(err.Error(), "noweb.store") }
 
 // inboxWarning: alasan nomor gagal dibaca, dalam kalimat yang bisa dipahami
 // pemilik (bukan JSON mentah dari WAHA).
 func inboxWarning(session string, err error) string {
 	msg := err.Error()
 	switch {
-	case strings.Contains(msg, "noweb.store"):
+	case storeOff(err):
 		return session + ": penyimpanan chat (NOWEB store) belum aktif di sesi WAHA ini, jadi daftar chat tidak bisa dibaca"
 	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(msg, "deadline exceeded") || strings.Contains(msg, "Timeout"):
 		return session + ": WAHA terlalu lama menjawab, coba muat ulang"

@@ -417,6 +417,14 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"webhook": st})
 	}))
+	// Nyalakan penyimpanan chat (store NOWEB) di sesi yang sudah ada.
+	mux.Handle("POST /api/sessions/{server}/{session}/store", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.EnableChatStore(r.Context(), r.PathValue("server"), r.PathValue("session")); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	mux.Handle("POST /api/sessions/{server}/{session}/{action}", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		_, c, err := a.Client(r.PathValue("server"))
 		if err != nil {
