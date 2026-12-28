@@ -18,27 +18,23 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/sodikinnaa/waha-leads/internal/app"
+	"github.com/sodikinnaa/waha-leads/internal/chatgpt"
+	"github.com/sodikinnaa/waha-leads/internal/config"
 	"github.com/sodikinnaa/waha-leads/internal/mcptools"
 	"github.com/sodikinnaa/waha-leads/internal/store"
 	"github.com/sodikinnaa/waha-leads/internal/waha"
 	"github.com/sodikinnaa/waha-leads/internal/webui"
 )
 
-func Handler(a *app.App) http.Handler {
+// Handler memasang semua endpoint. connector (NewChatGPT) boleh dikosongkan; tanpa
+// itu path connector ChatGPT dijawab 404.
+func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 	mux := http.NewServeMux()
 
-	// upload_file menerima base64 di badan request: batas bawaan 4 MB dinaikkan
-	// supaya muat file sebesar app.MaxFileSize (base64 + baris baru).
-	mcpOpts := []server.StreamableHTTPOption{server.WithMaxRequestBodyBytes(app.MaxFileSize*3/2 + 1<<20)}
-	if a.Cfg.PublicURL != "" {
-		if u, err := url.Parse(a.Cfg.PublicURL); err == nil && u.Host != "" {
-			mcpOpts = append(mcpOpts, server.WithAllowedHosts(u.Host))
-		}
+	daily, admin := mcpHandler(a, false, "/mcp"), mcpHandler(a, true, "/mcp/admin")
+	for _, m := range connector {
+		m.Mount(mux)
 	}
-	daily := server.NewStreamableHTTPServer(mcptools.NewServer(a, false),
-		append(mcpOpts, server.WithEndpointPath("/mcp"), server.WithStateLess(true))...)
-	admin := server.NewStreamableHTTPServer(mcptools.NewServer(a, true),
-		append(mcpOpts, server.WithEndpointPath("/mcp/admin"), server.WithStateLess(true))...)
 
 	// Halaman status; hanya tepat "/", path lain tetap 404.
 	mux.HandleFunc("GET /{$}", home)
@@ -99,9 +95,7 @@ func Handler(a *app.App) http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body tidak valid"})
 			return
 		}
-		userOK := eq(in.Username, a.Cfg.AdminUsername)
-		passOK := bcrypt.CompareHashAndPassword([]byte(a.Cfg.AdminPasswordHash), []byte(in.Password)) == nil
-		if !userOK || !passOK {
+		if !validAdminLogin(a.Cfg, in.Username, in.Password) {
 			time.Sleep(time.Second) // perlambat tebak-tebakan password
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "username atau password salah"})
 			return
@@ -440,6 +434,29 @@ func Handler(a *app.App) http.Handler {
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	return mux
+}
+
+// mcpHandler membuat endpoint MCP. admin = true menambah tools kelola sesi.
+func mcpHandler(a *app.App, admin bool, path string) http.Handler {
+	// upload_file menerima base64 di badan request: batas bawaan 4 MB dinaikkan
+	// supaya muat file sebesar app.MaxFileSize (base64 + baris baru).
+	opts := []server.StreamableHTTPOption{
+		server.WithMaxRequestBodyBytes(app.MaxFileSize*3/2 + 1<<20),
+		server.WithEndpointPath(path),
+		server.WithStateLess(true),
+	}
+	if u, err := url.Parse(a.Cfg.PublicURL); err == nil && u.Host != "" {
+		opts = append(opts, server.WithAllowedHosts(u.Host))
+	}
+	return server.NewStreamableHTTPServer(mcptools.NewServer(a, admin), opts...)
+}
+
+// validAdminLogin memeriksa akun admin. bcrypt selalu dijalankan supaya lama
+// jawabannya tidak membocorkan apakah username-nya benar.
+func validAdminLogin(cfg *config.Config, username, password string) bool {
+	userOK := eq(username, cfg.AdminUsername)
+	passOK := bcrypt.CompareHashAndPassword([]byte(cfg.AdminPasswordHash), []byte(password)) == nil
+	return userOK && passOK
 }
 
 func requireBearer(ok func(*http.Request, string) bool, next http.Handler) http.Handler {

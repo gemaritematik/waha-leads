@@ -58,9 +58,13 @@ func main() {
 		log.Print("PERINGATAN: PUBLIC_URL kosong; sesi baru tidak dipasangi webhook")
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	connector := httpapi.NewChatGPT(ctx, a)
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           httpapi.Handler(a),
+		Handler:           httpapi.Handler(a, connector),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -70,10 +74,9 @@ func main() {
 		}
 	}()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go a.RunAutoSend(ctx) // mati sendiri kalau auto kirim tidak dinyalakan
 	go a.RunRecap(ctx)    // rekap leads tiap jam ke grup; juga bawaannya mati
+	go connector.Run(ctx) // bersihkan data OAuth kedaluwarsa tiap jam
 	<-ctx.Done()
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

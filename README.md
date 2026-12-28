@@ -15,6 +15,7 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 | --- | --- | --- |
 | `/mcp` | `MCP_TOKEN` | 20 tools harian |
 | `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 20 tools harian + 5 tools admin |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 20 tools harian |
 
 Harian:
 
@@ -37,6 +38,14 @@ Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_num
 **Automation di MCP hanya-baca.** Lewat MCP hanya bisa melihat: `list_templates`, `render_template`, `autosend_status` (nomor pengirim, jeda, jam aktif, antrian, log), `stats` (ringkasan monitoring harian), dan `list_leads ada_pesan=true` (leads yang sudah dipasangi pesan). Mengubah template, memasang pesan ke leads, dan menyalakan/mematikan rotator hanya dari dashboard. `update_lead` tidak menerima `draft`, dan kolom `pesan`/`template` di `import_leads` lewat MCP diabaikan.
 
 **Connector claude.ai.** Connector claude.ai (Settings → Connectors) tidak bisa mengirim header `Authorization`, jadi tersedia URL dengan token di path: `/mcp/k/<MCP_TOKEN>` dan `/mcp/admin/k/<MCP_ADMIN_TOKEN>` (token salah = 404). URL lengkapnya ada di halaman Akses MCP. Perlakukan URL ini seperti password.
+
+**Connector ChatGPT.** Menyala secara bawaan begitu backend berjalan dengan `PUBLIC_URL` berupa `https`; `CHATGPT_ENABLED=false` di `.env` (lalu buat ulang container) mematikannya. Cara menyambungkan:
+
+1. Di ChatGPT buka Settings → Apps & Connectors, nyalakan Developer mode di bagian Advanced settings.
+2. Pilih Create, isi URL `https://<DOMAIN>/mcp/chatgpt`, autentikasi **OAuth**.
+3. Halaman login waha-leads terbuka. Masuk dengan username dan password admin dashboard, periksa izinnya, lalu klik **Izinkan**.
+
+Yang terbuka hanya tools harian. Semua sambungan putus bila username atau password admin diganti. Reverse proxy harus meneruskan `/.well-known/oauth-*` dan mengirim `X-Forwarded-For`. Tanpa `PUBLIC_URL` https, path connector dijawab 503 dan layanan lain tetap jalan. Rancangan, keamanan, dan semua pengaturan: [docs/chatgpt-connector.md](docs/chatgpt-connector.md).
 
 **Link ruang chat per leads.** `https://<DOMAIN>/dashboard/#chat/<id leads>` langsung membuka chat leads itu lewat nomor yang memegangnya (login dulu kalau belum). Tombol **Salin link** ada di kepala ruang chat. MCP memberikannya sebagai `chat_link` (`get_lead`, `recap`) atau `chat_link_pola` (`list_leads`, `list_followups`), diambil dari `PUBLIC_URL`. Ruang chat juga menampilkan balasan yang tercatat lewat ID `@lid`.
 
