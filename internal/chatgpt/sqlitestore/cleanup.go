@@ -28,8 +28,7 @@ func (s *store) Cleanup(ctx context.Context, now, unusedBefore time.Time) (core.
 			{&r.Grants, `DELETE FROM chatgpt_oauth_grants
 				WHERE NOT EXISTS (SELECT 1 FROM chatgpt_oauth_codes c WHERE c.grant_id = chatgpt_oauth_grants.id)
 				AND NOT EXISTS (SELECT 1 FROM chatgpt_oauth_tokens t WHERE t.grant_id = chatgpt_oauth_grants.id)`, nil},
-			{&r.Clients, `DELETE FROM chatgpt_oauth_clients WHERE last_used_at = 0 AND created_at < ?
-				AND NOT EXISTS (SELECT 1 FROM chatgpt_oauth_grants g WHERE g.client_id = chatgpt_oauth_clients.id)`,
+			{&r.Clients, `DELETE FROM chatgpt_oauth_clients WHERE created_at < ? AND ` + unusedClient,
 				[]any{toUnix(unusedBefore)}},
 		} {
 			n, err := execCount(ctx, tx, step.query, step.args...)

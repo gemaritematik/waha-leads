@@ -36,9 +36,11 @@ type Store interface {
 
 // ClientStore menyimpan klien terdaftar.
 type ClientStore interface {
-	// CreateClient menyimpan klien. Bila sudah ada maxClients klien atau lebih:
-	// ErrClientLimit. Hitung dan simpan dalam satu transaksi.
-	CreateClient(ctx context.Context, c Client, maxClients int) error
+	// CreateClient menyimpan klien. Bila sudah ada maxClients klien, satu klien
+	// tertua yang belum pernah dipakai, tidak punya grant, dan dibuat sebelum
+	// evictBefore dihapus untuk memberi tempat; tidak ada = ErrClientLimit.
+	// Semuanya dalam satu transaksi.
+	CreateClient(ctx context.Context, c Client, maxClients int, evictBefore time.Time) error
 	// GetClient: tidak ada = ErrNotFound.
 	GetClient(ctx context.Context, id string) (Client, error)
 	// TouchClient mengisi LastUsedAt. Klien tidak ada = nil.

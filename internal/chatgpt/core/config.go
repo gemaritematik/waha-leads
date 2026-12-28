@@ -38,6 +38,7 @@ const (
 	DefaultRefreshTokenTTL = 30 * 24 * time.Hour
 	DefaultUnusedClientTTL = 24 * time.Hour
 	DefaultMaxClients      = 500
+	DefaultClientEvictAge  = 15 * time.Minute
 )
 
 // Config sudah divalidasi dan dinormalkan (chatgpt.LoadConfig). Paket kerja
@@ -63,6 +64,9 @@ type Config struct {
 	RefreshTokenTTL time.Duration
 	UnusedClientTTL time.Duration
 	MaxClients      int
+	// ClientEvictAge: saat jumlah klien penuh, klien tak terpakai yang lebih tua
+	// dari ini boleh digusur. Cukup lama untuk menyelesaikan satu penyambungan.
+	ClientEvictAge time.Duration
 
 	// TrustedProxies: alamat proxy yang X-Forwarded-For-nya dipercaya.
 	TrustedProxies []netip.Prefix

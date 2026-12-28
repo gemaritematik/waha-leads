@@ -26,9 +26,6 @@ var (
 // ErrInvalidCSRF: form kedaluwarsa, cookie hilang, atau token tidak cocok.
 var ErrInvalidCSRF = errors.New("chatgpt: token form tidak valid")
 
-// ErrNotImplemented dipakai kerangka fondasi.
-var ErrNotImplemented = errors.New("chatgpt: belum diimplementasikan")
-
 // OAuthError adalah error yang dikirim apa adanya ke klien (RFC 6749 §5.2,
 // RFC 7591 §3.2.2). Description tidak boleh memuat rahasia maupun nilai kiriman
 // klien, dan hanya boleh ASCII tanpa tanda kutip ganda dan backslash.

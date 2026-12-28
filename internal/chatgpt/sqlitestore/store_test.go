@@ -117,7 +117,7 @@ func count(t *testing.T, s *store, table string) int {
 
 func TestNewBerulangTidakMenghapusData(t *testing.T) {
 	s := newStore(t)
-	must(t, s.CreateClient(ctx, client("a"), 10))
+	must(t, s.CreateClient(ctx, client("a"), 10, time.Time{}))
 	again, err := New(ctx, s.db)
 	must(t, err)
 	_, err = again.GetClient(ctx, "a")
@@ -138,7 +138,7 @@ func TestKlienSimpanBaca(t *testing.T) {
 		RedirectURIs: []string{"https://chatgpt.com/a?x=1&y=2", "https://chatgpt.com/b"}, RegisteredIP: "2001:db8::1",
 		CreatedAt: t0, LastUsedAt: t0.Add(time.Hour)}
 	for _, c := range []core.Client{full, client("minim")} {
-		must(t, s.CreateClient(ctx, c, 10))
+		must(t, s.CreateClient(ctx, c, 10, time.Time{}))
 		got, err := s.GetClient(ctx, c.ID)
 		must(t, err)
 		equal(t, got, c)
@@ -158,7 +158,7 @@ func TestKlienSimpanBaca(t *testing.T) {
 func TestBatasKlien(t *testing.T) {
 	s := newStore(t)
 	const limit = 3
-	errs := parallel(20, func(i int) error { return s.CreateClient(ctx, client(fmt.Sprint("k", i)), limit) })
+	errs := parallel(20, func(i int) error { return s.CreateClient(ctx, client(fmt.Sprint("k", i)), limit, time.Time{}) })
 	ok := 0
 	for _, err := range errs {
 		if err == nil {
@@ -172,9 +172,38 @@ func TestBatasKlien(t *testing.T) {
 	}
 	// ID yang sama adalah error biasa, bukan batas klien.
 	s2 := newStore(t)
-	must(t, s2.CreateClient(ctx, client("a"), 10))
-	if err := s2.CreateClient(ctx, client("a"), 10); err == nil || errors.Is(err, core.ErrClientLimit) {
+	must(t, s2.CreateClient(ctx, client("a"), 10, time.Time{}))
+	if err := s2.CreateClient(ctx, client("a"), 10, time.Time{}); err == nil || errors.Is(err, core.ErrClientLimit) {
 		t.Errorf("ID dobel: %v", err)
+	}
+}
+
+func TestKlienPenuhMenggusurYangTakTerpakai(t *testing.T) {
+	s := newStore(t)
+	const limit = 4
+	aged := func(id string, age time.Duration) core.Client {
+		c := client(id)
+		c.CreatedAt = t0.Add(-age)
+		return c
+	}
+	used := aged("terpakai", 9*time.Hour)
+	used.LastUsedAt = t0
+	for _, c := range []core.Client{used, aged("klien", 8*time.Hour), aged("lama", 3*time.Hour), aged("baru", time.Minute)} {
+		must(t, s.CreateClient(ctx, c, limit, t0.Add(-15*time.Minute)))
+	}
+	must(t, s.CreateGrant(ctx, grant("g"), code("g"))) // grant milik "klien"
+	if n := count(t, s, "clients"); n != limit {
+		t.Fatalf("menggusur sebelum penuh: %d klien", n)
+	}
+
+	must(t, s.CreateClient(ctx, client("pemilik"), limit, t0.Add(-15*time.Minute)))
+	// Sisanya terpakai, punya grant, atau masih terlalu baru.
+	wantErr(t, s.CreateClient(ctx, client("lagi"), limit, t0.Add(-15*time.Minute)), core.ErrClientLimit)
+	for id, want := range map[string]error{"terpakai": nil, "klien": nil, "baru": nil, "pemilik": nil,
+		"lama": core.ErrNotFound, "lagi": core.ErrNotFound} {
+		if _, err := s.GetClient(ctx, id); !errors.Is(err, want) {
+			t.Errorf("klien %s: %v", id, err)
+		}
 	}
 }
 
@@ -448,7 +477,7 @@ func TestCleanup(t *testing.T) {
 		t.Helper()
 		g, c := grant(id), code(id)
 		g.ClientID, c.ExpiresAt = "klien-"+id, codeExp
-		must(t, s.CreateClient(ctx, client(g.ClientID), 100))
+		must(t, s.CreateClient(ctx, client(g.ClientID), 100, time.Time{}))
 		must(t, s.CreateGrant(ctx, g, c))
 		for _, p := range tokens {
 			must(t, s.CreateTokens(ctx, p))
@@ -473,11 +502,11 @@ func TestCleanup(t *testing.T) {
 
 	used := client("pernah-dipakai")
 	used.LastUsedAt = t0
-	must(t, s.CreateClient(ctx, used, 100))
+	must(t, s.CreateClient(ctx, used, 100, time.Time{}))
 	fresh := client("baru")
 	fresh.CreatedAt = now.Add(-24 * time.Hour)
-	must(t, s.CreateClient(ctx, fresh, 100))
-	must(t, s.CreateClient(ctx, client("menganggur"), 100))
+	must(t, s.CreateClient(ctx, fresh, 100, time.Time{}))
+	must(t, s.CreateClient(ctx, client("menganggur"), 100, time.Time{}))
 
 	got, err := s.Cleanup(ctx, now, now.Add(-24*time.Hour))
 	must(t, err)

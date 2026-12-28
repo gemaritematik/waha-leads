@@ -13,7 +13,7 @@ import (
 	"github.com/sodikinnaa/waha-leads/internal/chatgpt/core"
 )
 
-// Options diisi host. File ini milik fondasi; jangan diubah.
+// Options diisi host.
 type Options struct {
 	// Getenv membaca environment (os.Getenv). Nama variabel ada di dokumen.
 	Getenv func(string) string

@@ -105,7 +105,7 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, ip string) (*
 		res.ClientSecret, res.ClientSecretExpiresAt = secret, new(int64)
 	}
 
-	err = s.d.Store.CreateClient(r.Context(), c, s.d.Config.MaxClients)
+	err = s.d.Store.CreateClient(r.Context(), c, s.d.Config.MaxClients, now.Add(-s.d.Config.ClientEvictAge))
 	if errors.Is(err, core.ErrClientLimit) {
 		return nil, core.ErrUnavailable()
 	}
