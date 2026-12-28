@@ -112,7 +112,7 @@ Dibaca `chatgpt.LoadConfig` lewat `Options.Getenv`; `internal/config` tidak perl
 
 | Env | Default | Aturan |
 |---|---|---|
-| `CHATGPT_ENABLED` | `false` | `strconv.ParseBool`. Nilai lain = dianggap mati, dicatat sebagai error |
+| `CHATGPT_ENABLED` | `true` | Kosong = menyala, jadi connector aktif begitu di-deploy. `false` mematikannya (`strconv.ParseBool`). Nilai yang tidak dikenal = dianggap mati, dicatat sebagai error |
 | `CHATGPT_REDIRECT_HOSTS` | `chatgpt.com,chat.openai.com` | Dipisah koma. Nama host saja: tanpa scheme, port, path, atau `*` |
 | `CHATGPT_ALLOW_LOCALHOST_REDIRECTS` | `false` | Hanya uji lokal. Juga mengizinkan `PUBLIC_URL` `http://localhost`, `127.0.0.1`, `[::1]` |
 | `CHATGPT_ACCESS_TOKEN_TTL` | `1h` | Durasi Go, `1m` sampai `24h` |
@@ -126,7 +126,7 @@ terlihat dari container sebagai gateway Docker (`172.x`), dan port aplikasi tida
 
 | Keadaan | Status | Perilaku |
 |---|---|---|
-| `CHATGPT_ENABLED` mati | `disabled` | Tidak ada route dan tabel; semua path 404 |
+| `CHATGPT_ENABLED=false` | `disabled` | Tidak ada route dan tabel; semua path 404 |
 | Menyala, tapi config salah, `Options` kurang, atau tabel gagal dibuat | `unavailable` | Semua path connector 503 `temporarily_unavailable`; sebabnya di log (`slog.Error`). Bagian lain layanan tetap jalan |
 | Menyala dan benar | `ready` | Berfungsi |
 
@@ -346,11 +346,11 @@ File: `internal/store/store.go` (accessor `DB() *sql.DB`), `internal/httpapi/cha
   pratinjau. Tidak bisa mengelola sesi WhatsApp.
 - `flow_test.go`: alur penuh lewat HTTP dengan SQLite asli: 401 → metadata → register → authorize → token → MCP → refresh → pemakaian ulang →
   ganti password → 401. Pastikan `/mcp`, `/mcp/admin`, dan `/mcp/k/{token}` tidak berubah.
-- Yang perlu dicek di server saat menyalakan: nginx meneruskan `/.well-known/oauth-*` ke aplikasi (sebagian konfigurasi mencegat
+- Yang perlu dicek di server **sebelum merge** (connector langsung aktif setelah deploy): nginx meneruskan `/.well-known/oauth-*` ke aplikasi (sebagian konfigurasi mencegat
   `/.well-known/` atau path berawalan titik) dan mengirim `X-Forwarded-For`. Bila ada CDN di depannya, tambahkan alamatnya ke `CHATGPT_TRUSTED_PROXIES`;
   tanpa itu batas laju berlaku per alamat CDN.
 
 ## Belum termasuk
 
-- Daftar dan pencabutan sambungan dari dashboard. Untuk sekarang: putuskan dari ChatGPT, ganti password admin, atau matikan `CHATGPT_ENABLED`.
+- Daftar dan pencabutan sambungan dari dashboard. Untuk sekarang: putuskan dari ChatGPT, ganti password admin, atau isi `CHATGPT_ENABLED=false`.
 - Lebih dari satu instance server: batas laju dan kunci CSRF ada di memori proses.
