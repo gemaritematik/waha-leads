@@ -56,7 +56,9 @@ func (f *fake) GetClient(_ context.Context, id string) (core.Client, error) {
 	}
 	return c, nil
 }
-func (f *fake) CreateClient(context.Context, core.Client, int) error { panic("tidak dipakai") }
+func (f *fake) CreateClient(context.Context, core.Client, int, time.Time) error {
+	panic("tidak dipakai")
+}
 func (f *fake) TouchClient(context.Context, string, time.Time) error { panic("tidak dipakai") }
 
 type fakeGrants struct {

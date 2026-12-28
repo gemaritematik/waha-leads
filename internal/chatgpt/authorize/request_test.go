@@ -66,6 +66,7 @@ func TestErrorDenganRedirect(t *testing.T) {
 		{"state NUL", "invalid_request", true, func(v url.Values) { v.Set("state", "\x00") }},
 		{"state 0x1f", "invalid_request", true, func(v url.Values) { v.Set("state", "a\x1f") }},
 		{"state DEL", "invalid_request", true, func(v url.Values) { v.Set("state", "a\x7f") }},
+		{"state bukan UTF-8", "invalid_request", true, func(v url.Values) { v.Set("state", "a\xff") }},
 		{"response_type dobel", "invalid_request", false, func(v url.Values) { v.Add("response_type", "code") }},
 		{"challenge dobel", "invalid_request", false, func(v url.Values) { v.Add("code_challenge", challenge) }},
 		{"method dobel", "invalid_request", false, func(v url.Values) { v.Add("code_challenge_method", "S256") }},
