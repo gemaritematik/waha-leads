@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 )
 
@@ -131,13 +132,24 @@ type webhook struct {
 
 // POST /api/sessions — membuat dan langsung menyalakan sesi, dengan webhook
 // ke sistem ini supaya chat masuk tercatat.
+//
+// Store NOWEB selalu diaktifkan: tanpa itu engine NOWEB tidak menyimpan chat,
+// dan harus diputuskan sebelum QR di-scan. Engine lain mengabaikan blok ini.
+// fullSync (riwayat lebih panjang, lebih banyak makan disk) diaktifkan dengan
+// env WAHA_NOWEB_FULL_SYNC=true.
 func (c *Client) CreateSession(ctx context.Context, name, webhookURL string) (*Session, error) {
-	body := map[string]any{"name": name, "start": true}
-	if webhookURL != "" {
-		body["config"] = map[string]any{
-			"webhooks": []webhook{{URL: webhookURL, Events: WebhookEvents}},
-		}
+	config := map[string]any{
+		"noweb": map[string]any{
+			"store": map[string]any{
+				"enabled":  true,
+				"fullSync": os.Getenv("WAHA_NOWEB_FULL_SYNC") == "true",
+			},
+		},
 	}
+	if webhookURL != "" {
+		config["webhooks"] = []webhook{{URL: webhookURL, Events: WebhookEvents}}
+	}
+	body := map[string]any{"name": name, "start": true, "config": config}
 	var out Session
 	err := c.do(ctx, http.MethodPost, "/api/sessions", nil, body, &out)
 	return &out, err
