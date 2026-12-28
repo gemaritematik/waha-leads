@@ -35,6 +35,11 @@ var ErrNotFound = errors.New("tidak ditemukan")
 
 type Store struct{ db *sql.DB }
 
+// DB memberi akses ke koneksi untuk modul yang menyimpan tabelnya sendiri di
+// database yang sama. Koneksinya hanya satu: tutup rows dan transaksi sebelum
+// memanggil method Store lain. Jangan ditutup oleh peminjam.
+func (s *Store) DB() *sql.DB { return s.db }
+
 const schema = `
 CREATE TABLE IF NOT EXISTS leads (
 	id               INTEGER PRIMARY KEY AUTOINCREMENT,
