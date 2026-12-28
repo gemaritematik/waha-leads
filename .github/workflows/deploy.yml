@@ -1,6 +1,7 @@
 name: deploy
 
-# Build binary statis lalu unggah ke VPS lewat SSH. Server tidak perlu Go/Docker.
+# Build image di GitHub lalu kirim ke production Gemaritematik lewat SSH.
+# Server tidak mem-build apa pun. Skrip penerima: deploy/gemari/deploy.sh.
 on:
   push:
     branches: [main]
@@ -14,8 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  APP_DIR: /opt/waha-leads
-  SERVICE: waha-leads
+  URL: https://leads.gemaritematik.com
 
 jobs:
   test:
@@ -43,9 +43,6 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -55,12 +52,10 @@ jobs:
         working-directory: desktop/frontend
         run: npm ci --no-audit --no-fund && npm run build:web
 
-      - name: Build (linux/amd64, tanpa CGO, dashboard ikut ter-embed)
+      - name: Build image
         run: |
           test -f internal/webui/dist/index.html
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-            go build -trimpath -ldflags="-s -w" -o server ./cmd/server
-          file server
+          docker build -t waha-leads-app:latest .
 
       - name: Siapkan SSH
         env:
@@ -72,51 +67,15 @@ jobs:
           chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      - name: Unggah binary
+      - name: Kirim image, restart, cek, rollback kalau gagal
         env:
           H: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-          P: ${{ secrets.VPS_PORT || '22' }}
         run: |
-          scp -i ~/.ssh/id_deploy -P "$P" -o IdentitiesOnly=yes \
-            server "$H:$APP_DIR/server.new"
+          set -o pipefail
+          docker save waha-leads-app:latest | gzip \
+            | ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes "$H" deploy
 
-      - name: Ganti binary, restart, cek, rollback kalau gagal
-        env:
-          H: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-          P: ${{ secrets.VPS_PORT || '22' }}
+      - name: Cek dari luar (HTTPS)
         run: |
-          ssh -i ~/.ssh/id_deploy -p "$P" -o IdentitiesOnly=yes "$H" \
-            APP_DIR="$APP_DIR" SERVICE="$SERVICE" SHA="$GITHUB_SHA" 'bash -s' <<'EOF'
-          set -euo pipefail
-          cd "$APP_DIR"
-          chmod 755 server.new
-          [ -f server ] && cp -f server server.prev
-          mv -f server.new server          # atomik, satu filesystem
-          echo "$SHA" > VERSION
-
-          sudo systemctl restart "$SERVICE"
-
-          # /mcp tanpa token membalas 401 kalau backend hidup.
-          for i in $(seq 1 20); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/mcp || true)
-            if [ "$code" = "401" ]; then echo "OK: backend hidup (commit $SHA)"; exit 0; fi
-            sleep 1
-          done
-
-          echo "GAGAL: backend tidak sehat, rollback ke binary sebelumnya" >&2
-          sudo journalctl -u "$SERVICE" -n 30 --no-pager >&2 || true
-          if [ -f server.prev ]; then
-            mv -f server.prev server
-            sudo systemctl restart "$SERVICE"
-          fi
-          exit 1
-          EOF
-
-      - name: Cek dari luar (HTTPS lewat Caddy)
-        run: |
-          code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' https://leads.example.com/mcp)
-          echo "HTTPS /mcp -> $code"
-          [ "$code" = "401" ]
-          dash=$(curl -s -o /dev/null -m 20 -w '%{http_code}' https://leads.example.com/dashboard/)
-          echo "HTTPS /dashboard/ -> $dash"
-          [ "$dash" = "200" ]
+          curl -fsS -m 20 -o /dev/null "$URL/healthz"
+          curl -fsS -m 20 -o /dev/null "$URL/dashboard/"
