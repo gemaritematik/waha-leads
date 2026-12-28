@@ -3,7 +3,8 @@
 ChatGPT menyambung ke waha-leads lewat MCP jarak jauh dengan login OAuth. Pemilik memasukkan satu URL di ChatGPT
 (`https://<domain>/mcp/chatgpt`), login dengan akun admin yang sudah ada, lalu mengizinkan.
 
-Status: kerangka. Bagian "Paket kerja" membagi sisanya. Endpoint MCP lama (`/mcp`, `/mcp/admin`, `/mcp/k/...`) dan
+Status: selesai dan menyala secara bawaan (`CHATGPT_ENABLED=false` mematikannya). Bagian "Paket kerja" dan "Integrasi"
+disimpan sebagai catatan rancangan tiap paket. Endpoint MCP lama (`/mcp`, `/mcp/admin`, `/mcp/k/...`) dan
 `send_message` dua langkah (`confirm_code`) tidak berubah.
 
 ## Arsitektur
@@ -103,6 +104,9 @@ semuanya dengan satu UPDATE, termasuk token yang sedang diterbitkan bersamaan (`
 - **IP klien**: `X-Forwarded-For` hanya dibaca bila koneksi datang dari proxy tepercaya.
 - **Origin** di `/mcp/chatgpt`: bila ada, host-nya harus host issuer atau `RedirectHosts` (cegah DNS rebinding).
 - Header `Authorization` dibuang sebelum request diteruskan ke server MCP host.
+- **Registrasi terbuka untuk umum** (syarat ChatGPT), maksimal 500 klien. Klien yang tidak pernah dipakai dihapus setelah 24 jam. Bila
+  penuh, pendaftaran baru menggusur satu klien tertua yang belum pernah dipakai, tidak punya grant, dan berumur lebih dari 15 menit
+  (`Config.ClientEvictAge`), supaya pendaftaran anonim tidak memblokir pemilik. Klien yang pernah dipakai tidak pernah digusur.
 - **Log** hanya boleh memuat: nama peristiwa, `client_id`, `grant_id`, IP, alasan, dan error internal. Dilarang: token, kode, password,
   username yang diketik, verifier, challenge, `state`, cookie, token CSRF, query string, dan badan request.
 
@@ -117,7 +121,7 @@ Dibaca `chatgpt.LoadConfig` lewat `Options.Getenv`; `internal/config` tidak perl
 | `CHATGPT_ALLOW_LOCALHOST_REDIRECTS` | `false` | Hanya uji lokal. Juga mengizinkan `PUBLIC_URL` `http://localhost`, `127.0.0.1`, `[::1]` |
 | `CHATGPT_ACCESS_TOKEN_TTL` | `1h` | Durasi Go, `1m` sampai `24h` |
 | `CHATGPT_REFRESH_TOKEN_TTL` | `720h` | Durasi Go, lebih lama dari access token, maksimal `2160h` |
-| `CHATGPT_TRUSTED_PROXIES` | loopback + jaringan privat | IP atau CIDR dipisah koma; `none` = tidak percaya proxy mana pun |
+| `CHATGPT_TRUSTED_PROXIES` | loopback + jaringan privat | IP atau CIDR dipisah koma; `none` = tidak percaya proxy mana pun. Rentang `/0` ditolak karena membuat `X-Forwarded-For` bisa dipalsukan siapa saja |
 
 Default proxy: `127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`. Di production, nginx/Caddy
 terlihat dari container sebagai gateway Docker (`172.x`), dan port aplikasi tidak dibuka ke internet.
@@ -127,7 +131,7 @@ terlihat dari container sebagai gateway Docker (`172.x`), dan port aplikasi tida
 | Keadaan | Status | Perilaku |
 |---|---|---|
 | `CHATGPT_ENABLED=false` | `disabled` | Tidak ada route dan tabel; semua path 404 |
-| Menyala, tapi config salah, `Options` kurang, atau tabel gagal dibuat | `unavailable` | Semua path connector 503 `temporarily_unavailable`; sebabnya di log (`slog.Error`). Bagian lain layanan tetap jalan |
+| Menyala, tapi config salah, `Options` kurang (termasuk `Title` atau `Permissions` kosong), atau tabel gagal dibuat | `unavailable` | Semua path connector 503 `temporarily_unavailable`; sebabnya di log (`slog.Error`). Bagian lain layanan tetap jalan |
 | Menyala dan benar | `ready` | Berfungsi |
 
 ## Perilaku error
@@ -138,7 +142,7 @@ terlihat dari container sebagai gateway Docker (`172.x`), dan port aplikasi tida
 |---|---|---|
 | Metadata klien salah | 400 | `invalid_client_metadata` |
 | redirect_uri di luar kebijakan | 400 | `invalid_redirect_uri` |
-| Jumlah klien penuh | 503 | `temporarily_unavailable` |
+| Jumlah klien penuh dan tidak ada yang bisa digusur | 503 | `temporarily_unavailable` |
 | Klien tidak dikenal atau secret salah | 401 + `WWW-Authenticate: Basic` | `invalid_client` |
 | Parameter wajib kosong, format salah, atau dikirim lebih dari sekali | 400 | `invalid_request` |
 | grant_type lain | 400 | `unsupported_grant_type` |
@@ -156,7 +160,7 @@ terlihat dari container sebagai gateway Docker (`172.x`), dan port aplikasi tida
 | Badan POST > 16 KB atau bukan `application/x-www-form-urlencoded` | Halaman error 400 |
 | `client_id` kosong/dobel/tidak dikenal | Halaman error 400 |
 | `redirect_uri` dobel, tidak terdaftar, atau ditolak kebijakan; kosong padahal klien punya lebih dari satu | Halaman error 400 |
-| `state` dobel atau > 2048 byte | Redirect `invalid_request` tanpa `state` |
+| `state` dobel, > 2048 byte, memuat karakter kontrol, atau bukan UTF-8 yang sah | Redirect `invalid_request` tanpa `state` |
 | Parameter OAuth lain dobel | Redirect `invalid_request` |
 | `response_type` bukan `code` | Redirect `unsupported_response_type` (kosong: `invalid_request`) |
 | `code_challenge` tidak valid atau method bukan `S256` | Redirect `invalid_request` |
