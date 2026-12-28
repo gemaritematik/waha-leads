@@ -32,6 +32,8 @@ export interface Account {
   error: string;
   /** Webhook sistem ini di sesi: on, off, outdated (URL/rahasia lama), unknown. */
   webhook?: "on" | "off" | "outdated" | "unknown";
+  /** Penyimpanan chat (store NOWEB); no_full_sync = aktif tanpa riwayat penuh, kosong = config tidak terbaca. */
+  chat_store?: "on" | "no_full_sync" | "off" | "";
 }
 
 export interface Lead {

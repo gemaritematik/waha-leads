@@ -181,6 +181,13 @@ def main() -> int:
         # ---- Server WAHA ----
         def servers():
             page.locator("aside nav").get_by_text("Server WAHA").click()
+            page.get_by_role("button", name="Aktifkan penyimpanan chat nomor2").click()
+            page.get_by_role("dialog").get_by_role("button", name="Nyalakan").click()
+            expect(page.get_by_text("Penyimpanan chat nomor2 dan full sync dinyalakan")).to_be_visible()
+            expect(page.get_by_role("button", name="Aktifkan penyimpanan chat nomor2")).to_have_count(0)
+            page.get_by_role("button", name="Aktifkan full sync nomor3").click()
+            page.get_by_role("dialog").get_by_role("button", name="Nyalakan").click()
+            expect(page.get_by_role("button", name="Aktifkan full sync nomor3")).to_have_count(0)
             page.get_by_role("button", name="Tambah server").click()
             page.fill("#sv-name", "vps2")
             page.fill("#sv-url", "http://ip-salah:3000")
@@ -193,7 +200,7 @@ def main() -> int:
             page.get_by_role("button", name="Hapus server").click()
             expect(row(page, "vps2")).to_have_count(0)
 
-        check("server: gagal tes, simpan tanpa tes, hapus", servers)
+        check("server: aktifkan NOWEB store, gagal tes, simpan tanpa tes, hapus", servers)
 
         # ---- ChatGPT ----
         def chatgpt():

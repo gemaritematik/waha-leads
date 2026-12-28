@@ -171,6 +171,9 @@ type Account struct {
 	Error    string `json:"error,omitempty"`
 	// Webhook sistem ini di sesi: on, off, outdated, unknown.
 	Webhook string `json:"webhook,omitempty"`
+	// Penyimpanan chat (store NOWEB): on, no_full_sync, off, atau kosong bila
+	// config tidak terbaca.
+	ChatStore string `json:"chat_store,omitempty"`
 }
 
 // Accounts mengambil semua sesi dari semua server secara paralel.
@@ -197,6 +200,7 @@ func (a *App) Accounts(ctx context.Context) []Account {
 				}
 				if cfg, err := sessionConfig(ctx, c, s); err == nil {
 					acc.Webhook = a.webhookState(name, cfg)
+					acc.ChatStore = chatStoreState(cfg)
 				}
 				list = append(list, acc)
 			}

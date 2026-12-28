@@ -160,8 +160,30 @@ func (a *App) SetWebhook(ctx context.Context, server, session string, on bool) (
 	return WebhookOff, nil
 }
 
-// EnableChatStore menyalakan penyimpanan chat (store NOWEB) di sesi yang sudah
-// ada. Config lain dibiarkan. WAHA me-restart sesi yang sedang jalan.
+// Keadaan penyimpanan chat (store NOWEB) satu sesi.
+const (
+	ChatStoreOn         = "on"
+	ChatStoreNoFullSync = "no_full_sync" // aktif, tapi riwayat lama tidak ditarik penuh
+	ChatStoreOff        = "off"
+)
+
+func chatStoreState(cfg map[string]any) string {
+	noweb, _ := cfg["noweb"].(map[string]any)
+	st, _ := noweb["store"].(map[string]any)
+	on, _ := st["enabled"].(bool)
+	full, _ := st["fullSync"].(bool)
+	switch {
+	case !on:
+		return ChatStoreOff
+	case !full:
+		return ChatStoreNoFullSync
+	}
+	return ChatStoreOn
+}
+
+// EnableChatStore menyalakan penyimpanan chat (store NOWEB) dan full sync di
+// sesi yang sudah ada. Config lain dibiarkan. WAHA me-restart sesi yang sedang
+// jalan. Tombolnya eksplisit, jadi tidak ikut WAHA_NOWEB_FULL_SYNC.
 func (a *App) EnableChatStore(ctx context.Context, server, session string) error {
 	defer a.resetInbox()
 	_, c, err := a.Client(server)
@@ -183,11 +205,15 @@ func (a *App) EnableChatStore(ctx context.Context, server, session string) error
 	if noweb == nil {
 		noweb = map[string]any{}
 	}
-	st, _ := noweb["store"].(map[string]any)
-	if on, _ := st["enabled"].(bool); on {
+	if chatStoreState(cfg) == ChatStoreOn {
 		return nil // sudah aktif, tidak perlu restart sesi
 	}
-	noweb["store"] = waha.NowebStore()
+	st, _ := noweb["store"].(map[string]any)
+	if st == nil {
+		st = map[string]any{}
+	}
+	st["enabled"], st["fullSync"] = true, true
+	noweb["store"] = st
 	cfg["noweb"] = noweb
 	if err := c.UpdateSessionConfig(ctx, session, cfg); err != nil {
 		return fmt.Errorf("perbarui config sesi %s: %w", session, err)

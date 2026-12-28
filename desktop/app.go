@@ -125,13 +125,14 @@ func isLocal(host string) bool {
 // ---- Data ----
 
 type Account struct {
-	Server   string `json:"server"`
-	Session  string `json:"session"`
-	Status   string `json:"status"`
-	Phone    string `json:"phone"`
-	PushName string `json:"push_name"`
-	Error    string `json:"error"`
-	Webhook  string `json:"webhook"`
+	Server    string `json:"server"`
+	Session   string `json:"session"`
+	Status    string `json:"status"`
+	Phone     string `json:"phone"`
+	PushName  string `json:"push_name"`
+	Error     string `json:"error"`
+	Webhook   string `json:"webhook"`
+	ChatStore string `json:"chat_store"`
 }
 
 type Lead struct {

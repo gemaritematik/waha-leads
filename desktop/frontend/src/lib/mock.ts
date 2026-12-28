@@ -75,9 +75,9 @@ const messages: Record<number, Message[]> = {
 };
 
 let accounts: Account[] = [
-  { server: "vps1", session: "nomor1", status: "WORKING", phone: "6281200000001", push_name: "Contoh Usaha", error: "", webhook: "on" },
-  { server: "vps1", session: "nomor2", status: "WORKING", phone: "6281200000002", push_name: "Contoh Usaha CS", error: "", webhook: "on" },
-  { server: "vps1", session: "nomor3", status: "SCAN_QR_CODE", phone: "", push_name: "", error: "", webhook: "outdated" },
+  { server: "vps1", session: "nomor1", status: "WORKING", phone: "6281200000001", push_name: "Contoh Usaha", error: "", webhook: "on", chat_store: "on" },
+  { server: "vps1", session: "nomor2", status: "WORKING", phone: "6281200000002", push_name: "Contoh Usaha CS", error: "", webhook: "on", chat_store: "off" },
+  { server: "vps1", session: "nomor3", status: "SCAN_QR_CODE", phone: "", push_name: "", error: "", webhook: "outdated", chat_store: "no_full_sync" },
 ];
 
 let servers: ServerInfo[] = [
@@ -402,7 +402,10 @@ export const mockApi: Api = {
         ).join("")}</svg>`,
       ),
     }),
-  EnableChatStore: () => wait(undefined, 500),
+  EnableChatStore: (server, session) => {
+    accounts = accounts.map((a) => (a.server === server && a.session === session ? { ...a, chat_store: "on" } : a));
+    return wait(undefined, 500);
+  },
   SetWebhook: async (server, session, on) => {
     accounts = accounts.map((a) => (a.server === server && a.session === session ? { ...a, webhook: on ? "on" : "off" } : a));
     return wait({ webhook: on ? "on" : "off" }, 500);

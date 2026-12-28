@@ -2035,6 +2035,17 @@ func TestNyalakanPenyimpananChat(t *testing.T) {
 		t.Fatalf("sebelum: %+v", got)
 	}
 
+	storeState := func() string {
+		var accs []app.Account
+		call("GET", "/api/accounts", nil, &accs)
+		if len(accs) != 1 {
+			t.Fatalf("akun: %+v", accs)
+		}
+		return accs[0].ChatStore
+	}
+	if st := storeState(); st != "off" {
+		t.Errorf("status store sebelum = %q", st)
+	}
 	for range 2 { // yang kedua tidak me-restart sesi lagi
 		if code := call("POST", "/api/sessions/vps1/nomor1/store", nil, nil); code != 204 {
 			t.Fatalf("nyalakan: %d", code)
@@ -2043,10 +2054,23 @@ func TestNyalakanPenyimpananChat(t *testing.T) {
 	if e.waha.puts != 2 { // webhook + store
 		t.Errorf("puts = %d", e.waha.puts)
 	}
+	if st := storeState(); st != "on" {
+		t.Errorf("status store sesudah = %q", st)
+	}
+	// Store aktif tanpa full sync: ditandai, dan full sync bisa dinyalakan.
+	e.waha.configs["nomor1"]["noweb"].(map[string]any)["store"] = map[string]any{"enabled": true, "fullSync": false, "lain": "x"}
+	if st := storeState(); st != "no_full_sync" {
+		t.Errorf("tanpa full sync = %q", st)
+	}
+	call("POST", "/api/sessions/vps1/nomor1/store", nil, nil)
+	if st := storeState(); st != "on" || e.waha.puts != 3 {
+		t.Errorf("full sync dinyalakan = %q, puts %d", st, e.waha.puts)
+	}
 	cfg := e.waha.configs["nomor1"]
 	hooks, _ := cfg["webhooks"].([]any)
 	noweb, _ := cfg["noweb"].(map[string]any)
-	if len(hooks) != 1 || cfg["metadata"] == nil || noweb["markOnline"] != true {
+	if len(hooks) != 1 || cfg["metadata"] == nil || noweb["markOnline"] != true ||
+		noweb["store"].(map[string]any)["lain"] != "x" {
 		t.Errorf("config lain berubah: %+v", cfg)
 	}
 	got = inbox{}
