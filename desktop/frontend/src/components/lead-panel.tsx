@@ -163,7 +163,7 @@ export function LeadPanel({
                 <Input
                   id="label"
                   list="label-options"
-                  placeholder="Contoh: Bimbel, Laundry, Kursus"
+                  placeholder="Contoh: Orang tua, Siswa"
                   value={label}
                   disabled={saving}
                   onChange={(e) => setLabel(e.target.value)}

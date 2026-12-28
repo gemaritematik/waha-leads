@@ -4,7 +4,7 @@ import { api, type LabelCount } from "./api";
 import { useGuard } from "./session";
 import { cn } from "./utils";
 
-/** Daftar label leads (kategori usaha) dan jumlahnya; reload() setelah ada perubahan. */
+/** Daftar label leads (kategori) dan jumlahnya; reload() setelah ada perubahan. */
 export function useLabels() {
   const guard = useGuard();
   const [labels, setLabels] = useState<LabelCount[]>([]);

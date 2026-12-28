@@ -414,7 +414,7 @@ type LeadUpdate struct {
 	AppendNote   *string
 	NextFollowup *string
 	Name         *string
-	// Category: label leads (bimbel, laundry, ...).
+	// Category: label leads (orang tua, siswa, ...).
 	Category *string
 	// Account mengganti nomor WA yang memegang leads; [2]string{"",""} mengosongkan.
 	Account *[2]string
