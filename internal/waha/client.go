@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -130,19 +131,20 @@ type webhook struct {
 	Events []string `json:"events"`
 }
 
-// NowebStore adalah config store NOWEB yang aktif. fullSync (riwayat lebih
-// panjang, lebih banyak makan disk) lewat env WAHA_NOWEB_FULL_SYNC=true.
-func NowebStore() map[string]any {
-	return map[string]any{"enabled": true, "fullSync": os.Getenv("WAHA_NOWEB_FULL_SYNC") == "true"}
+// nowebFullSync: sesi baru menarik riwayat chat selengkap mungkin (lebih banyak
+// makan disk). Bawaannya menyala; WAHA_NOWEB_FULL_SYNC=false mematikannya.
+func nowebFullSync() bool {
+	on, err := strconv.ParseBool(os.Getenv("WAHA_NOWEB_FULL_SYNC"))
+	return err != nil || on
 }
 
 // POST /api/sessions — membuat dan langsung menyalakan sesi, dengan webhook
 // ke sistem ini supaya chat masuk tercatat.
 //
-// Store NOWEB selalu diaktifkan: tanpa itu engine NOWEB tidak menyimpan chat,
+// Store NOWEB selalu diaktifkan, bawaannya dengan full sync: tanpa itu engine NOWEB tidak menyimpan chat,
 // dan harus diputuskan sebelum QR di-scan. Engine lain mengabaikan blok ini.
 func (c *Client) CreateSession(ctx context.Context, name, webhookURL string) (*Session, error) {
-	config := map[string]any{"noweb": map[string]any{"store": NowebStore()}}
+	config := map[string]any{"noweb": map[string]any{"store": map[string]any{"enabled": true, "fullSync": nowebFullSync()}}}
 	if webhookURL != "" {
 		config["webhooks"] = []webhook{{URL: webhookURL, Events: WebhookEvents}}
 	}
@@ -164,6 +166,11 @@ func (c *Client) GetSession(ctx context.Context, name string) (*Session, error) 
 func (c *Client) UpdateSessionConfig(ctx context.Context, name string, config map[string]any) error {
 	return c.do(ctx, http.MethodPut, "/api/sessions/"+url.PathEscape(name), nil,
 		map[string]any{"name": name, "config": config}, nil)
+}
+
+// DELETE /api/sessions/{name}: matikan, logout, dan hapus sesi.
+func (c *Client) DeleteSession(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodDelete, "/api/sessions/"+url.PathEscape(name), nil, nil, nil)
 }
 
 // WebhookEvents yang dibutuhkan sistem ini.

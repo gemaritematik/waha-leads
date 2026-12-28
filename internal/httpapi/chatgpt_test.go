@@ -143,12 +143,13 @@ func TestChatGPTUjungKeUjung(t *testing.T) {
 	for _, tool := range list.Tools {
 		names = append(names, tool.Name)
 	}
-	for _, want := range []string{"list_accounts", "read_chat", "send_message", "list_leads", "update_lead", "recap"} {
+	for _, want := range []string{"list_accounts", "read_chat", "send_message", "list_leads", "update_lead", "recap",
+		"create_session", "get_session_qr", "start_session", "restart_session", "delete_session"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("tool harian %s tidak ada", want)
 		}
 	}
-	for _, admin := range []string{"create_session", "get_qr", "restart_session", "set_webhook", "stop_session"} {
+	for _, admin := range []string{"get_qr", "set_webhook", "stop_session"} {
 		if slices.Contains(names, admin) {
 			t.Errorf("tool admin %s ikut terbuka", admin)
 		}

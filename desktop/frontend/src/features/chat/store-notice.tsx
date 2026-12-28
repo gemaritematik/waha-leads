@@ -1,8 +1,8 @@
 // Tombol untuk menyalakan penyimpanan chat (store NOWEB) di nomor lama.
 
 import { useState } from "react";
+import { StoreDialog, storeEnabledText } from "@/components/store-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { api, type Account } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 
@@ -18,7 +18,7 @@ export function StoreNotice({ accounts, onDone }: { accounts: Account[]; onDone:
     setMessage("");
     try {
       await guard(api.EnableChatStore(a.server, a.session));
-      setMessage(`Penyimpanan chat ${a.session} dinyalakan. Sesi sedang di-restart, muat ulang sebentar lagi.`);
+      setMessage(storeEnabledText(a.session));
       onDone();
     } catch (e) {
       setMessage(String(e));
@@ -36,21 +36,7 @@ export function StoreNotice({ accounts, onDone }: { accounts: Account[]; onDone:
           Nyalakan penyimpanan chat {a.session}
         </Button>
       ))}
-      <Dialog open={!!target} onOpenChange={(open) => !open && setTarget(null)}>
-        <DialogContent
-          title={`Nyalakan penyimpanan chat ${target?.session ?? ""}?`}
-          description="WAHA akan me-restart sesi ini sebentar. Chat baru akan tampil di sini. Riwayat lama mungkin baru muncul setelah nomor di-logout lalu di-scan QR ulang di halaman Nomor WhatsApp."
-        >
-          <div className="flex justify-end gap-2">
-            <DialogClose asChild>
-              <Button>Batal</Button>
-            </DialogClose>
-            <Button variant="primary" onClick={() => target && void enable(target)}>
-              Nyalakan
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <StoreDialog target={target} onClose={() => setTarget(null)} onConfirm={(a) => void enable(a)} />
     </div>
   );
 }

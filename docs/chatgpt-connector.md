@@ -61,7 +61,7 @@ bentrok dengan `/mcp/k/{token}`. Method diperiksa handler; method lain dijawab 4
    nama aplikasi, host tujuan, daftar izin, isian username + password, tombol **Izinkan** dan **Tolak**.
 4. Izinkan + password benar → grant dan kode dibuat → 303 ke `redirect_uri` dengan `code`, `state`, `iss`.
 5. ChatGPT menukar kode di `/token` → access token (1 jam) + refresh token (30 hari).
-6. Setiap panggilan MCP memeriksa token **dan** akun, lalu diteruskan ke server MCP harian (tanpa tools admin).
+6. Setiap panggilan MCP memeriksa token **dan** akun, lalu diteruskan ke server MCP ChatGPT (`mcptools.NewChatGPTServer`: tools harian + kelola nomor, tanpa `set_webhook` dan `stop_session`).
 
 Login dan persetujuan digabung karena akunnya hanya satu. Tidak ada sesi login browser, jadi tidak ada sesi yang bisa
 dicuri, dan setiap sambungan baru selalu butuh password. Ini berbeda dari acuan PHP yang memakai sesi terpisah.
@@ -355,10 +355,11 @@ File: `internal/store/store.go` (accessor `DB() *sql.DB`), `internal/httpapi/cha
 
 - `UserAuthenticator` di host: aturan sama dengan `POST /api/admin/login` (bandingkan waktu konstan, bcrypt selalu dijalankan). `ID` = `"admin"`,
   `Version` = SHA-256 dari username + hash password dengan pemisah yang jelas. `CheckUser` hanya membandingkan ID dan versi.
-- Handler MCP: `mcptools.NewServer(a, false)` dengan opsi yang sama seperti `/mcp` (batas badan, `WithAllowedHosts`, stateless).
+- Handler MCP: `mcptools.NewChatGPTServer(a)` dengan opsi yang sama seperti `/mcp` (batas badan, `WithAllowedHosts`, stateless).
 - `httpapi.Handler` memasang modul (`Mount`), dan `main` menjalankan `go modul.Run(ctx)` dengan context yang selesai saat berhenti.
 - `Permissions` harus jujur: membaca chat dan leads, mengubah leads dan menambah file, mengirim pesan WhatsApp. `confirm_code` diberikan
-  ke model, jadi server tidak bisa memastikan pemilik sudah melihat pratinjau; halaman persetujuan harus mengatakannya. Tidak bisa mengelola sesi WhatsApp.
+  ke model, jadi server tidak bisa memastikan pemilik sudah melihat pratinjau; halaman persetujuan harus mengatakannya. Menambah dan menghapus nomor WhatsApp juga disebut;
+  `delete_session` memakai pola `confirm_code` yang sama, terikat ke server + sesi.
 - `flow_test.go`: alur penuh lewat HTTP dengan SQLite asli: 401 → metadata → register → authorize → token → MCP → refresh → pemakaian ulang →
   ganti password → 401. Pastikan `/mcp`, `/mcp/admin`, dan `/mcp/k/{token}` tidak berubah.
 - Yang perlu dicek di server **sebelum merge** (connector langsung aktif setelah deploy): nginx meneruskan `/.well-known/oauth-*` ke aplikasi (sebagian konfigurasi mencegat

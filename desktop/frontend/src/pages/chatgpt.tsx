@@ -63,7 +63,7 @@ export function ChatGPTPage() {
                   <li>Masuk dengan akun admin dashboard ini, lalu klik Izinkan.</li>
                 </ol>
                 <p className="text-ink-2">
-                  ChatGPT bisa membaca chat, mengubah leads, dan mengirim WhatsApp. Jangan matikan konfirmasi tool di ChatGPT, supaya kamu
+                  ChatGPT bisa membaca chat, mengubah leads, mengirim WhatsApp, dan menambah atau menghapus nomor. Jangan matikan konfirmasi tool di ChatGPT, supaya kamu
                   selalu melihat pesan sebelum terkirim.
                 </p>
               </section>

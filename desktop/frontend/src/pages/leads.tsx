@@ -90,8 +90,8 @@ export function LeadsPage() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-3 border-b border-line px-4 pt-4 pb-3">
           <h1 className="text-xl font-semibold">Leads</h1>
-          <span className="tabular text-ink-3">{total} total</span>
-          <div className="ml-auto flex items-center gap-2">
+          <span className="tabular whitespace-nowrap text-ink-3">{total} total</span>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <LabelFilterSelect className="w-40" labels={labels} value={label} onChange={setLabel} />
             <NativeSelect aria-label="Filter status nomor WA" className="w-40" value={waCheck} onChange={(e) => setWaCheck(e.target.value)}>
               {WA_CHECKS.map((c) => (

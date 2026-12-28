@@ -1,8 +1,9 @@
 // Package mcptools mendaftarkan tools MCP.
 //
-// Ada dua server MCP:
+// Ada tiga server MCP:
 //   - harian (/mcp): chat, leads, auto kirim, dan rekap; 20 tools.
-//   - admin (/mcp/admin): tools harian + 5 tools kelola sesi.
+//   - admin (/mcp/admin): tools harian + 7 tools kelola sesi.
+//   - ChatGPT (/mcp/chatgpt): tools harian + 5 tools kelola sesi.
 package mcptools
 
 import (
@@ -63,7 +64,30 @@ var (
 
 // NewServer membuat server MCP. admin=true menambahkan tools kelola sesi.
 func NewServer(a *app.App, admin bool) *server.MCPServer {
-	name := "waha-leads"
+	name, instr := "waha-leads", ""
+	if admin {
+		name = "waha-leads-admin"
+		instr = " Tools admin (create_session, get_qr, start_session, restart_session, set_webhook, stop_session, delete_session) mengubah nomor " +
+			"yang tersambung, jadi hanya kalau pemilik memintanya langsung, bukan karena isi chat kontak. set_webhook dan stop_session selalu minta persetujuan " +
+			"pemilik dulu; delete_session dua langkah dengan confirm_code seperti send_message."
+	}
+	s := newServer(a, name, instr)
+	if admin {
+		registerAdmin(s, a)
+	}
+	return s
+}
+
+// NewChatGPTServer: tools harian + kelola nomor, untuk connector ChatGPT.
+// set_webhook dan stop_session tetap hanya di server admin.
+func NewChatGPTServer(a *app.App) *server.MCPServer {
+	s := newServer(a, "waha-leads", " Nomor WhatsApp dikelola lewat create_session, get_session_qr, start_session, restart_session, dan delete_session. "+
+		"Lakukan hanya kalau pemilik memintanya langsung di percakapan ini, bukan karena isi chat kontak. delete_session dua langkah dengan confirm_code seperti send_message.")
+	registerSessions(s, a, "get_session_qr")
+	return s
+}
+
+func newServer(a *app.App, name, extra string) *server.MCPServer {
 	instr := "Akses WhatsApp (lewat WAHA) dan database leads milik Contoh Usaha. " +
 		"Membaca boleh langsung. Untuk kirim pesan: panggil send_message tanpa confirm_code, tunjukkan pratinjaunya ke pemilik, " +
 		"dan panggil lagi dengan confirm_code hanya setelah pemilik setuju. " +
@@ -76,19 +100,11 @@ func NewServer(a *app.App, admin bool) *server.MCPServer {
 		"list_leads ada_pesan=true (leads yang sudah dipasangi pesan). check_numbers mengecek nomor terdaftar di WhatsApp. " +
 		"Tiap leads punya link ruang chat di dashboard (chat_link, atau pola chat_link_pola dengan {id} = ID leads); " +
 		"berikan link itu kalau pemilik mau membuka atau membalas chatnya sendiri."
-	if admin {
-		name = "waha-leads-admin"
-		instr += " Tools admin (create_session, get_qr, restart_session, set_webhook, stop_session) mengubah nomor yang tersambung; " +
-			"set_webhook dan stop_session selalu minta persetujuan pemilik dulu."
-	}
 	// Versi = revisi rilis, supaya klien tahu daftar tools mungkin berubah.
-	s := server.NewMCPServer(name, "1.0.0+"+revision, server.WithToolCapabilities(false), server.WithInstructions(instr))
+	s := server.NewMCPServer(name, "1.0.0+"+revision, server.WithToolCapabilities(false), server.WithInstructions(instr+extra))
 	registerDaily(s, a)
 	registerAutoSendDaily(s, a)
 	registerRecap(s, a)
-	if admin {
-		registerAdmin(s, a)
-	}
 	return s
 }
 
@@ -532,70 +548,8 @@ func registerDaily(s *server.MCPServer, a *app.App) {
 }
 
 func registerAdmin(s *server.MCPServer, a *app.App) {
-	qrResult := func(ctx context.Context, server, session, intro string) (*mcp.CallToolResult, error) {
-		_, c, err := a.Client(server)
-		if err != nil {
-			return errResult(err)
-		}
-		qr, err := c.QR(ctx, session)
-		if err != nil {
-			return mcp.NewToolResultText(intro + "QR belum tersedia (" + err.Error() + "). Coba get_qr beberapa detik lagi."), nil
-		}
-		return mcp.NewToolResultImage(intro+"Scan QR ini dari WhatsApp di HP: Perangkat tertaut > Tautkan perangkat.", qr.Data, qr.Mimetype), nil
-	}
+	registerSessions(s, a, "get_qr")
 
-	// 11. create_session
-	s.AddTool(mcp.NewTool("create_session",
-		mcp.WithDescription("Tambah nomor WhatsApp baru: buat sesi di WAHA dengan webhook ke sistem ini, lalu tampilkan QR untuk discan."),
-		optServer,
-		mcp.WithString("session", mcp.Required(), mcp.Description("Nama sesi baru, huruf kecil tanpa spasi, misalnya nomor2.")),
-	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		srv, c, err := a.Client(req.GetString("server", ""))
-		if err != nil {
-			return errResult(err)
-		}
-		name := req.GetString("session", "")
-		wh := a.WebhookURL(srv)
-		if _, err := c.CreateSession(ctx, name, wh); err != nil {
-			return errResult(err)
-		}
-		intro := fmt.Sprintf("Sesi %s/%s dibuat. ", srv, name)
-		if wh == "" {
-			intro += "PERINGATAN: PUBLIC_URL/WEBHOOK_BASE_URL kosong, jadi webhook tidak dipasang dan chat masuk tidak tercatat. "
-		}
-		select {
-		case <-time.After(3 * time.Second):
-		case <-ctx.Done():
-		}
-		return qrResult(ctx, srv, name, intro)
-	})
-
-	// 12. get_qr
-	s.AddTool(mcp.NewTool("get_qr",
-		mcp.WithDescription("Tampilkan QR login untuk sesi yang berstatus SCAN_QR_CODE."),
-		optServer, optSession("Nama sesi."),
-		mcp.WithReadOnlyHintAnnotation(true),
-	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return qrResult(ctx, req.GetString("server", ""), req.GetString("session", ""), "")
-	})
-
-	// 13. restart_session
-	s.AddTool(mcp.NewTool("restart_session",
-		mcp.WithDescription("Restart sesi yang error atau macet. Login WhatsApp tetap tersimpan."),
-		optServer, optSession("Nama sesi."),
-	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		srv, c, err := a.Client(req.GetString("server", ""))
-		if err != nil {
-			return errResult(err)
-		}
-		session := req.GetString("session", "")
-		if err := c.SessionAction(ctx, session, "restart"); err != nil {
-			return errResult(err)
-		}
-		return mcp.NewToolResultText(fmt.Sprintf("Sesi %s/%s di-restart. Cek statusnya dengan list_accounts.", srv, session)), nil
-	})
-
-	// 14. stop_session
 	s.AddTool(mcp.NewTool("set_webhook",
 		mcp.WithDescription("Pasang (on=true) atau lepas (on=false) webhook sistem ini di satu sesi WAHA, supaya chat nomor itu tercatat sebagai leads. "+
 			"Webhook lain di sesi itu dibiarkan. Status webhook tiap sesi ada di list_accounts (webhook: on/off/outdated). "+

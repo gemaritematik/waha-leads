@@ -43,6 +43,9 @@ type fakeWAHA struct {
 	// dropReply: sendText diterima (tercatat di sent), tapi koneksi diputus
 	// sebelum dijawab.
 	dropReply bool
+	// statuses: status sesi per nama ("MISSING" = tidak ada). Kalau terisi, QR
+	// hanya ada di SCAN_QR_CODE, seperti WAHA asli.
+	statuses  map[string]string
 	needStore bool // chat ditolak sampai store NOWEB sesi itu aktif
 }
 
@@ -65,7 +68,18 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		if f.down[r.PathValue("name")] {
 			status = "FAILED"
 		}
+		if st := f.statuses[r.PathValue("name")]; st == "MISSING" {
+			http.Error(w, `{"message":"Session not found"}`, 404)
+			return
+		} else if st != "" {
+			status = st
+		}
 		json.NewEncoder(w).Encode(map[string]any{"name": r.PathValue("name"), "status": status, "config": f.configs[r.PathValue("name")]})
+	})
+	mux.HandleFunc("DELETE /api/sessions/{name}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.actions = append(f.actions, r.PathValue("name")+"/delete")
+		f.mu.Unlock()
 	})
 	mux.HandleFunc("PUT /api/sessions/{name}", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -175,6 +189,13 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		json.NewEncoder(w).Encode(map[string]any{"name": body["name"], "status": "STARTING"})
 	})
 	mux.HandleFunc("GET /api/{session}/auth/qr", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		st := f.statuses[r.PathValue("session")]
+		f.mu.Unlock()
+		if st != "" && st != "SCAN_QR_CODE" {
+			http.Error(w, `{"error":"Session status is not as expected"}`, 422)
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]any{"mimetype": "image/png", "data": "iVBORw0KGgo="})
 	})
 	mux.HandleFunc("POST /api/sessions/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {
@@ -548,8 +569,11 @@ func TestToolCount(t *testing.T) {
 	count := func(admin bool) int {
 		return len(mcptools.NewServer(e.app, admin).ListTools())
 	}
-	if d, a := count(false), count(true); d != 20 || a != 25 {
-		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 20 dan 25", d, a)
+	if d, a := count(false), count(true); d != 20 || a != 27 {
+		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 20 dan 27", d, a)
+	}
+	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 25 {
+		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 25", n)
 	}
 }
 
@@ -1459,7 +1483,7 @@ func TestMCPConnectorURL(t *testing.T) {
 	if code, body := post("/mcp/k/token-harian"); code != 200 || count(body) != 20 {
 		t.Fatalf("harian lewat URL: %d, %d tools", code, count(body))
 	}
-	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 25 {
+	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 27 {
 		t.Fatalf("admin lewat URL: %d, %d tools", code, count(body))
 	}
 	for _, p := range []string{"/mcp/admin/k/token-harian", "/mcp/k/salah", "/mcp/admin/k/", "/mcp/k/"} {
@@ -2027,6 +2051,17 @@ func TestNyalakanPenyimpananChat(t *testing.T) {
 		t.Fatalf("sebelum: %+v", got)
 	}
 
+	storeState := func() string {
+		var accs []app.Account
+		call("GET", "/api/accounts", nil, &accs)
+		if len(accs) != 1 {
+			t.Fatalf("akun: %+v", accs)
+		}
+		return accs[0].ChatStore
+	}
+	if st := storeState(); st != "off" {
+		t.Errorf("status store sebelum = %q", st)
+	}
 	for range 2 { // yang kedua tidak me-restart sesi lagi
 		if code := call("POST", "/api/sessions/vps1/nomor1/store", nil, nil); code != 204 {
 			t.Fatalf("nyalakan: %d", code)
@@ -2035,10 +2070,23 @@ func TestNyalakanPenyimpananChat(t *testing.T) {
 	if e.waha.puts != 2 { // webhook + store
 		t.Errorf("puts = %d", e.waha.puts)
 	}
+	if st := storeState(); st != "on" {
+		t.Errorf("status store sesudah = %q", st)
+	}
+	// Store aktif tanpa full sync: ditandai, dan full sync bisa dinyalakan.
+	e.waha.configs["nomor1"]["noweb"].(map[string]any)["store"] = map[string]any{"enabled": true, "fullSync": false, "lain": "x"}
+	if st := storeState(); st != "no_full_sync" {
+		t.Errorf("tanpa full sync = %q", st)
+	}
+	call("POST", "/api/sessions/vps1/nomor1/store", nil, nil)
+	if st := storeState(); st != "on" || e.waha.puts != 3 {
+		t.Errorf("full sync dinyalakan = %q, puts %d", st, e.waha.puts)
+	}
 	cfg := e.waha.configs["nomor1"]
 	hooks, _ := cfg["webhooks"].([]any)
 	noweb, _ := cfg["noweb"].(map[string]any)
-	if len(hooks) != 1 || cfg["metadata"] == nil || noweb["markOnline"] != true {
+	if len(hooks) != 1 || cfg["metadata"] == nil || noweb["markOnline"] != true ||
+		noweb["store"].(map[string]any)["lain"] != "x" {
 		t.Errorf("config lain berubah: %+v", cfg)
 	}
 	got = inbox{}

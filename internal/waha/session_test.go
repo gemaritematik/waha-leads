@@ -19,8 +19,9 @@ func TestCreateSessionAktifkanStoreNoweb(t *testing.T) {
 	defer srv.Close()
 
 	for _, tc := range []struct{ env, webhook, want string }{
-		{"", "", `"noweb":{"store":{"enabled":true,"fullSync":false}}`},
-		{"true", "http://x/webhook", `"noweb":{"store":{"enabled":true,"fullSync":true}}`},
+		{"", "", `"noweb":{"store":{"enabled":true,"fullSync":true}}`},
+		{"true", "", `"noweb":{"store":{"enabled":true,"fullSync":true}}`},
+		{"false", "http://x/webhook", `"noweb":{"store":{"enabled":true,"fullSync":false}}`},
 	} {
 		t.Setenv("WAHA_NOWEB_FULL_SYNC", tc.env)
 		if _, err := New(srv.URL, "").CreateSession(context.Background(), "a", tc.webhook); err != nil {
