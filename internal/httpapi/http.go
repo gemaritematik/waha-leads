@@ -117,6 +117,9 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 	registerInbox(mux, a, adminOnly)
 	registerFiles(mux, a, adminOnly)
 	registerQuickReplies(mux, a, adminOnly)
+	for _, m := range connector {
+		registerChatGPT(mux, m, adminOnly)
+	}
 	mux.Handle("POST /api/admin/logout", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		_ = a.Store.DeleteAdminSession(r.Context(), bearer(r))
 		w.WriteHeader(http.StatusNoContent)

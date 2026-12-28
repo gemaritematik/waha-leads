@@ -194,6 +194,31 @@ func (s *store) RevokeToken(ctx context.Context, tokenHash, clientID string, now
 	return err
 }
 
+func (s *store) ListConnections(ctx context.Context, now time.Time) ([]core.Connection, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id, COALESCE(c.name, ''), g.user_id, g.user_version, g.created_at, g.last_used_at
+		FROM chatgpt_oauth_grants g LEFT JOIN chatgpt_oauth_clients c ON c.id = g.client_id
+		WHERE g.revoked_at = 0 AND EXISTS (SELECT 1 FROM chatgpt_oauth_tokens t
+			WHERE t.grant_id = g.id AND t.rotated_at = 0 AND t.refresh_expires_at > ?)
+		ORDER BY g.created_at DESC, g.rowid DESC`, toUnix(now))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []core.Connection
+	for rows.Next() {
+		var (
+			c                 core.Connection
+			created, lastUsed int64
+		)
+		if err := rows.Scan(&c.GrantID, &c.ClientName, &c.UserID, &c.UserVersion, &created, &lastUsed); err != nil {
+			return nil, err
+		}
+		c.CreatedAt, c.LastUsedAt = fromUnix(created), fromUnix(lastUsed)
+		list = append(list, c)
+	}
+	return list, rows.Err()
+}
+
 func (s *store) RevokeGrant(ctx context.Context, grantID, reason string, now time.Time) error {
 	return revokeGrant(ctx, s.db, grantID, reason, now)
 }

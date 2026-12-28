@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sodikinnaa/waha-leads/internal/chatgpt"
 	"github.com/sodikinnaa/waha-leads/internal/chatgpt/core"
@@ -258,5 +259,64 @@ func TestAdminUser(t *testing.T) {
 	}
 	if u.CheckUser(ctx, "lain", got.Version) == nil || u.CheckUser(ctx, got.ID, "") == nil {
 		t.Error("ID atau versi lain diterima")
+	}
+}
+
+func TestMenuChatGPT(t *testing.T) {
+	e, _ := setupChatGPT(t)
+	tok, _, err := e.app.Store.CreateAdminSession(context.Background(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type info struct {
+		Status, URL string
+		Connections []struct {
+			ID, Name   string
+			CreatedAt  int64 `json:"created_at"`
+			LastUsedAt int64 `json:"last_used_at"`
+		}
+	}
+	get := func() (out info) {
+		t.Helper()
+		resp, body := e.send(t, "GET", "/api/chatgpt", "", "", map[string]string{"Authorization": "Bearer " + tok})
+		if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &out) != nil {
+			t.Fatalf("%d %s", resp.StatusCode, body)
+		}
+		return out
+	}
+	if got := get(); got.Status != "ready" || got.URL != "https://"+chatgptHost+core.PathMCP || got.Connections == nil || len(got.Connections) != 0 {
+		t.Fatalf("awal: %+v", got)
+	}
+
+	access := connectChatGPT(t, e)
+	// Token connector dan tanpa token tidak bisa membuka menu admin.
+	for _, bad := range []string{"", "Bearer " + access} {
+		for _, c := range [][2]string{{"GET", "/api/chatgpt"}, {"DELETE", "/api/chatgpt/connections/x"}} {
+			if resp, _ := e.send(t, c[0], c[1], "", "", map[string]string{"Authorization": bad}); resp.StatusCode != 401 {
+				t.Errorf("%v: %d", c, resp.StatusCode)
+			}
+		}
+	}
+	if code, _ := e.rpc(t, access, "tools/list", `{}`); code != 200 {
+		t.Fatalf("tools/list: %d", code)
+	}
+	got := get().Connections
+	if len(got) != 1 || got[0].ID == "" || got[0].CreatedAt == 0 || got[0].LastUsedAt == 0 {
+		t.Fatalf("sambungan: %+v", got)
+	}
+
+	resp, _ := e.send(t, "DELETE", "/api/chatgpt/connections/"+got[0].ID, "", "", map[string]string{"Authorization": "Bearer " + tok})
+	if resp.StatusCode != 204 || len(get().Connections) != 0 {
+		t.Errorf("putuskan: %d", resp.StatusCode)
+	}
+	if code, _ := e.rpc(t, access, "tools/list", `{}`); code != 401 {
+		t.Errorf("setelah diputus: %d", code)
+	}
+
+	// Password diganti: sambungan yang sudah mati tidak ditampilkan.
+	connectChatGPT(t, e)
+	e.app.Cfg.AdminPasswordHash = "hash-lain"
+	if n := len(get().Connections); n != 0 {
+		t.Errorf("setelah ganti password: %d sambungan", n)
 	}
 }

@@ -239,14 +239,14 @@ function Trend({
 const FUNNEL_FILL = ["#86c3a8", "#5aad87", "#3a9a6f", "#1f8a5b", "#0f5c4c"];
 
 /** Corong kumulatif. Panjang batang = jumlah leads; satu rona menggelap
- *  ke arah deal, jadi urutan tahapnya ikut terbaca. */
+ *  ke arah closing, jadi urutan tahapnya ikut terbaca. */
 function FunnelBars({ f, session }: { f: Stats["funnel"]; session: string }) {
   const stages = [
     { label: "Semua leads", value: f.total },
     { label: "Sudah dichat", value: f.dichat },
     { label: "Membalas", value: f.membalas },
     { label: "Minat", value: f.minat },
-    { label: "Deal", value: f.deal },
+    { label: "Closing", value: f.deal },
   ];
   const total = Math.max(1, f.total);
   return (

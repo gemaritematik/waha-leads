@@ -34,6 +34,7 @@ type Module struct {
 	log      *slog.Logger
 	now      core.Clock
 	interval time.Duration
+	users    core.UserAuthenticator
 }
 
 // openStore membuka penyimpanan; diganti di tes.
@@ -106,7 +107,7 @@ func (m *Module) assemble(ctx context.Context, cfg core.Config, o Options, open 
 	})
 	resourceMeta, serverMeta := resource.NewResourceMetadata(cfg), resource.NewServerMetadata(cfg)
 
-	m.config, m.store = cfg, store
+	m.config, m.store, m.users = cfg, store, o.Users
 	m.handlers = map[string]http.Handler{
 		core.PathMCP:      resource.NewGuard(resource.GuardDeps{Config: cfg, Verifier: tk, Limiter: limiter, Log: o.Log, Next: o.MCP}),
 		core.PathRegister: cl.RegisterHandler(),

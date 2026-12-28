@@ -52,6 +52,7 @@ const (
 	RevokedRefreshReused = "refresh_reused"
 	RevokedByClient      = "client_revoked"
 	RevokedUserInvalid   = "user_invalid"
+	RevokedByOwner       = "owner_revoked" // tombol Putuskan di dashboard
 )
 
 // Client adalah aplikasi yang terdaftar (RFC 7591). Waktu nol = belum pernah.
@@ -80,6 +81,16 @@ type Grant struct {
 	LastUsedAt    time.Time
 	RevokedAt     time.Time
 	RevokedReason string
+}
+
+// Connection adalah sambungan aktif untuk ditampilkan di dashboard.
+type Connection struct {
+	GrantID     string
+	ClientName  string // klaim pendaftar, "" = tanpa nama
+	UserID      string
+	UserVersion string
+	CreatedAt   time.Time
+	LastUsedAt  time.Time
 }
 
 // AuthCode adalah kode otorisasi; hanya hash-nya yang disimpan.

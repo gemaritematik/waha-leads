@@ -74,6 +74,10 @@ func (f *fakeStore) CreateGrant(context.Context, core.Grant, core.AuthCode) erro
 	panic("tidak dipakai paket ini")
 }
 
+func (f *fakeStore) ListConnections(context.Context, time.Time) ([]core.Connection, error) {
+	panic("tidak dipakai paket ini")
+}
+
 func (f *fakeStore) ConsumeCode(ctx context.Context, hash, clientID string, now time.Time) (core.Grant, core.AuthCode, error) {
 	done, err := f.enter("ConsumeCode")
 	defer done()

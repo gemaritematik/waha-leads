@@ -566,3 +566,33 @@ func TestGangguanDatabaseBukanPenolakan(t *testing.T) {
 		}
 	}
 }
+
+func TestListConnections(t *testing.T) {
+	s := newStore(t)
+	must(t, s.CreateClient(ctx, client("klien"), 10))
+	for i, id := range []string{"lama", "baru", "dicabut", "habis", "belum-ditukar"} {
+		g := grant(id)
+		g.CreatedAt = t0.Add(time.Duration(i) * time.Minute)
+		must(t, s.CreateGrant(ctx, g, code(id)))
+		if id != "belum-ditukar" {
+			p := pair(id, id)
+			if id == "habis" {
+				p.RefreshExpiresAt = t0
+			}
+			must(t, s.CreateTokens(ctx, p))
+		}
+	}
+	must(t, s.RevokeGrant(ctx, "dicabut", core.RevokedByOwner, t0))
+	// Token yang sudah diputar tidak membuat sambungan muncul dua kali.
+	must(t, s.RotateRefresh(ctx, "rt-lama", "klien", pair("lama", "lama2"), t0))
+	must(t, s.TouchGrant(ctx, "lama", t0.Add(time.Hour)))
+
+	got, err := s.ListConnections(ctx, t0)
+	must(t, err)
+	if len(got) != 2 || got[0].GrantID != "baru" || got[1].GrantID != "lama" {
+		t.Fatalf("sambungan = %+v", got)
+	}
+	g := grant("lama")
+	equal(t, got[1], core.Connection{GrantID: "lama", ClientName: client("klien").Name, UserID: g.UserID, UserVersion: g.UserVersion,
+		CreatedAt: t0, LastUsedAt: t0.Add(time.Hour)})
+}

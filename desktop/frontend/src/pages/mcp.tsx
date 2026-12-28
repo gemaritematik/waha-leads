@@ -1,5 +1,6 @@
-import { Check, Copy, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { useEffect, useState } from "react";
+import { CopyButton, CopyField } from "@/components/copy-field";
 import { Button } from "@/components/ui/button";
 import { api, type McpEndpoint } from "@/lib/api";
 import { useGuard } from "@/lib/session";
@@ -16,35 +17,6 @@ const INFO: Record<McpEndpoint["kind"], { title: string; desc: string; name: str
     name: "waha-leads-admin",
   },
 };
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <Button
-      size="sm"
-      onClick={async () => {
-        await navigator.clipboard.writeText(text);
-        setDone(true);
-        setTimeout(() => setDone(false), 1500);
-      }}
-    >
-      {done ? <Check /> : <Copy />}
-      {done ? "Tersalin" : label}
-    </Button>
-  );
-}
-
-function Field({ label, value, shown, copyLabel }: { label: string; value: string; shown: string; copyLabel: string }) {
-  return (
-    <div>
-      <div className="mb-1 text-sm text-ink-3">{label}</div>
-      <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-[5px] border border-line bg-paper px-2 py-1.5 font-mono text-sm">{shown}</code>
-        <CopyButton text={value} label={copyLabel} />
-      </div>
-    </div>
-  );
-}
 
 function EndpointCard({ ep }: { ep: McpEndpoint }) {
   const [reveal, setReveal] = useState(false);
@@ -66,10 +38,10 @@ function EndpointCard({ ep }: { ep: McpEndpoint }) {
         </Button>
       </div>
       <div className="space-y-3">
-        <Field label="URL" value={ep.url} shown={ep.url} copyLabel="Salin URL" />
-        <Field label="Token (header Authorization: Bearer …)" value={ep.token} shown={reveal ? ep.token : masked} copyLabel="Salin token" />
+        <CopyField label="URL" value={ep.url} shown={ep.url} copyLabel="Salin URL" />
+        <CopyField label="Token (header Authorization: Bearer …)" value={ep.token} shown={reveal ? ep.token : masked} copyLabel="Salin token" />
         {ep.connector_url && (
-          <Field
+          <CopyField
             label="URL connector claude.ai (Settings → Connectors → tambah custom connector; token sudah di dalam URL, jangan dibagikan)"
             value={ep.connector_url}
             shown={reveal ? ep.connector_url : ep.connector_url.replace(ep.token, masked)}

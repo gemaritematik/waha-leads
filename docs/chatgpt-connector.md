@@ -111,6 +111,15 @@ semuanya dengan satu UPDATE, termasuk token yang sedang diterbitkan bersamaan (`
 - **Log** hanya boleh memuat: nama peristiwa, `client_id`, `grant_id`, IP, alasan, dan error internal. Dilarang: token, kode, password,
   username yang diketik, verifier, challenge, `state`, cookie, token CSRF, query string, dan badan request.
 
+## Menu ChatGPT di dashboard
+
+Menampilkan URL, cara menyambungkan, dan sambungan aktif dengan tombol **Putuskan**. Hanya untuk sesi login admin.
+
+| Endpoint | Isi |
+|---|---|
+| `GET /api/chatgpt` | `status`, `url`, `connections` (`id`, `name`, `created_at`, `last_used_at`; detik Unix, 0 = belum pernah) |
+| `DELETE /api/chatgpt/connections/{id}` | Mencabut grant (`owner_revoked`); akses langsung berhenti |
+
 ## Konfigurasi
 
 Dibaca `chatgpt.LoadConfig` lewat `Options.Getenv`; `internal/config` tidak perlu diubah.
@@ -358,5 +367,4 @@ File: `internal/store/store.go` (accessor `DB() *sql.DB`), `internal/httpapi/cha
 
 ## Belum termasuk
 
-- Daftar dan pencabutan sambungan dari dashboard. Untuk sekarang: putuskan dari ChatGPT, ganti password admin, atau isi `CHATGPT_ENABLED=false`.
 - Lebih dari satu instance server: batas laju dan kunci CSRF ada di memori proses.
