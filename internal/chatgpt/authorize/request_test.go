@@ -60,6 +60,12 @@ func TestErrorDenganRedirect(t *testing.T) {
 	}{
 		{"state dobel", "invalid_request", true, func(v url.Values) { v.Add("state", "lain") }},
 		{"state terlalu panjang", "invalid_request", true, func(v url.Values) { v.Set("state", long) }},
+		{"state baris baru", "invalid_request", true, func(v url.Values) { v.Set("state", "a\r\nSet-Cookie: x=1") }},
+		{"state LF", "invalid_request", true, func(v url.Values) { v.Set("state", "a\n") }},
+		{"state tab", "invalid_request", true, func(v url.Values) { v.Set("state", "a\tb") }},
+		{"state NUL", "invalid_request", true, func(v url.Values) { v.Set("state", "\x00") }},
+		{"state 0x1f", "invalid_request", true, func(v url.Values) { v.Set("state", "a\x1f") }},
+		{"state DEL", "invalid_request", true, func(v url.Values) { v.Set("state", "a\x7f") }},
 		{"response_type dobel", "invalid_request", false, func(v url.Values) { v.Add("response_type", "code") }},
 		{"challenge dobel", "invalid_request", false, func(v url.Values) { v.Add("code_challenge", challenge) }},
 		{"method dobel", "invalid_request", false, func(v url.Values) { v.Add("code_challenge_method", "S256") }},
@@ -117,7 +123,7 @@ func TestParameterOpsional(t *testing.T) {
 }
 
 func TestStateKembaliUtuh(t *testing.T) {
-	state := "a b+c&d=e#f?g/%20\"\\é\r\nSet-Cookie: x=1;漢"
+	state := "a b+c&d=e#f?g/%20\"\\é;'<漢"
 	v := params()
 	v.Set("state", state)
 	v.Set("scope", "x")

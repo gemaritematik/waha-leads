@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/sodikinnaa/waha-leads/internal/chatgpt/core"
 )
@@ -94,9 +95,11 @@ func (h *handler) validate(ctx context.Context, params url.Values) (core.Authori
 	fail := func(code, description string) (core.AuthorizationRequest, error) {
 		return core.AuthorizationRequest{}, &redirectError{redirectURI, state, code, description}
 	}
-	if len(params[core.ParamState]) > 1 || len(state) > core.MaxStateLen {
+	// Karakter kontrol ditolak: browser mengubah baris baru menjadi CRLF saat
+	// form dikirim, sehingga ikatan CSRF tidak akan pernah cocok.
+	if len(params[core.ParamState]) > 1 || len(state) > core.MaxStateLen || strings.ContainsFunc(state, isControl) {
 		state = ""
-		return fail("invalid_request", "state dikirim lebih dari sekali atau terlalu panjang.")
+		return fail("invalid_request", "state dobel, terlalu panjang, atau memuat karakter kontrol.")
 	}
 	for _, name := range []string{
 		core.ParamResponseType, core.ParamCodeChallenge, core.ParamCodeChallengeMethod, core.ParamScope, core.ParamResource,
@@ -139,3 +142,5 @@ func (h *handler) validate(ctx context.Context, params url.Values) (core.Authori
 		Resource:       resource,
 	}, nil
 }
+
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
