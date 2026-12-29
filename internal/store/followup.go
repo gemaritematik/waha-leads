@@ -78,13 +78,15 @@ type AIProvider struct {
 	CheckedAt int64
 	LatencyMS int64
 	Error     string
+	// Harga USD per 1 juta token; nil = belum diisi, biaya tidak dihitung.
+	PriceIn, PriceOut *float64
 }
 
-const aiCols = `id, name, kind, base_url, api_key_enc, model, main, checked_at, latency_ms, error`
+const aiCols = `id, name, kind, base_url, api_key_enc, model, main, checked_at, latency_ms, error, price_in, price_out`
 
 func scanAI(r interface{ Scan(...any) error }) (*AIProvider, error) {
 	var p AIProvider
-	err := r.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.APIKeyEnc, &p.Model, &p.Main, &p.CheckedAt, &p.LatencyMS, &p.Error)
+	err := r.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.APIKeyEnc, &p.Model, &p.Main, &p.CheckedAt, &p.LatencyMS, &p.Error, &p.PriceIn, &p.PriceOut)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -127,16 +129,16 @@ func nameTaken(err error, what string) error {
 // SaveAIProvider membuat (ID 0) atau mengubah penyedia. Yang pertama jadi utama.
 func (s *Store) SaveAIProvider(ctx context.Context, p AIProvider) (int64, error) {
 	if p.ID == 0 {
-		r, err := s.db.ExecContext(ctx, `INSERT INTO ai_providers (name, kind, base_url, api_key_enc, model, main, created_at)
-			VALUES (?, ?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM ai_providers WHERE main = 1), ?)`,
-			p.Name, p.Kind, p.BaseURL, p.APIKeyEnc, p.Model, time.Now().Unix())
+		r, err := s.db.ExecContext(ctx, `INSERT INTO ai_providers (name, kind, base_url, api_key_enc, model, price_in, price_out, main, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM ai_providers WHERE main = 1), ?)`,
+			p.Name, p.Kind, p.BaseURL, p.APIKeyEnc, p.Model, p.PriceIn, p.PriceOut, time.Now().Unix())
 		if err != nil {
 			return 0, nameTaken(err, "penyedia")
 		}
 		return r.LastInsertId()
 	}
-	r, err := s.db.ExecContext(ctx, `UPDATE ai_providers SET name=?, kind=?, base_url=?, api_key_enc=?, model=? WHERE id=?`,
-		p.Name, p.Kind, p.BaseURL, p.APIKeyEnc, p.Model, p.ID)
+	r, err := s.db.ExecContext(ctx, `UPDATE ai_providers SET name=?, kind=?, base_url=?, api_key_enc=?, model=?, price_in=?, price_out=? WHERE id=?`,
+		p.Name, p.Kind, p.BaseURL, p.APIKeyEnc, p.Model, p.PriceIn, p.PriceOut, p.ID)
 	if err != nil {
 		return 0, nameTaken(err, "penyedia")
 	}
@@ -146,9 +148,11 @@ func (s *Store) SaveAIProvider(ctx context.Context, p AIProvider) (int64, error)
 	return p.ID, nil
 }
 
-// SetAIModel mengganti model tanpa menyentuh isian lain.
+// SetAIModel mengganti model. Harga token berlaku per model, jadi ikut dikosongkan.
 func (s *Store) SetAIModel(ctx context.Context, id int64, model string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE ai_providers SET model = ? WHERE id = ?`, model, id)
+	_, err := s.db.ExecContext(ctx, `UPDATE ai_providers SET
+		price_in = CASE WHEN model = ? THEN price_in END, price_out = CASE WHEN model = ? THEN price_out END, model = ?
+		WHERE id = ?`, model, model, model, id)
 	return err
 }
 

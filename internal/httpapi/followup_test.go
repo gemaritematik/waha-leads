@@ -71,7 +71,8 @@ func setupAI(t *testing.T) (*env, *fakeAI, func(method, path string, body any, o
 		if during != nil {
 			during()
 		}
-		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": reply}}}})
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": reply}}},
+			"usage": map[string]int{"prompt_tokens": 1000, "completion_tokens": 100}})
 	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)

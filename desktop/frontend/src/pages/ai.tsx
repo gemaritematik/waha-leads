@@ -196,6 +196,9 @@ function ProviderForm({ target, presets, onSaved }: { target: AIProvider | "new"
   const [models, setModels] = useState<string[]>([]);
   const [model, setModel] = useState(old?.model ?? "");
   const [q, setQ] = useState("");
+  const [priceIn, setPriceIn] = useState(old?.price_in?.toString() ?? "");
+  const [priceOut, setPriceOut] = useState(old?.price_out?.toString() ?? "");
+  const price = (s: string) => (s.trim() === "" ? null : Number(s));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [canForce, setCanForce] = useState(false);
@@ -207,6 +210,8 @@ function ProviderForm({ target, presets, onSaved }: { target: AIProvider | "new"
     base_url: url.trim(),
     api_key: old && !key.trim() ? null : key.trim(),
     model: model.trim(),
+    price_in: price(priceIn),
+    price_out: price(priceOut),
   });
 
   async function fetchModels() {
@@ -306,6 +311,17 @@ function ProviderForm({ target, presets, onSaved }: { target: AIProvider | "new"
             <div>
               <Label htmlFor="ai-model">Model terpilih</Label>
               <Input id="ai-model" className="font-mono text-sm" placeholder="Pilih di atas, atau ketik namanya" value={model} onChange={(e) => setModel(e.target.value)} />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label htmlFor="ai-pin">Harga token masuk</Label>
+                <Input id="ai-pin" type="number" min={0} step="any" placeholder="Opsional" value={priceIn} onChange={(e) => setPriceIn(e.target.value)} />
+              </div>
+              <div>
+                <Label htmlFor="ai-pout">Harga token keluar</Label>
+                <Input id="ai-pout" type="number" min={0} step="any" placeholder="Opsional" value={priceOut} onChange={(e) => setPriceOut(e.target.value)} />
+              </div>
+              <p className="col-span-2 text-sm text-ink-3">USD per 1 juta token, dari halaman harga penyedianya. Dipakai menghitung biaya.</p>
             </div>
           </>
         )}

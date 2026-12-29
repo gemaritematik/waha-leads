@@ -54,7 +54,7 @@ func (s *Store) DeleteChat(ctx context.Context, server, session, chatID, phone s
 // keepStop mencatat STOP di chat chatID sebagai milik phone.
 func keepStop(ctx context.Context, tx *sql.Tx, server, session, chatID, phone string) error {
 	rows, err := tx.QueryContext(ctx, `SELECT body, ts FROM messages
-		WHERE server = ? AND session = ? AND chat_id = ? AND from_me = 0 AND body LIKE '%stop%' ORDER BY ts`, server, session, chatID)
+		WHERE server = ? AND session = ? AND chat_id = ? AND from_me = 0 ORDER BY ts`, server, session, chatID)
 	if err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func keepStop(ctx context.Context, tx *sql.Tx, server, session, chatID, phone st
 		if err := rows.Scan(&body, &ts); err != nil {
 			return err
 		}
-		if IsStop(body) {
+		if IsOptOut(body) {
 			rows.Close() // satu koneksi: tutup sebelum menulis
 			return recordOptOut(ctx, tx, phone, ts)
 		}

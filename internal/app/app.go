@@ -48,6 +48,7 @@ type App struct {
 	followErr     string
 	followRetryAt time.Time
 	followSkips   map[int64]time.Time
+	insightWait   aiBackoff
 
 	srvMu   sync.RWMutex
 	clients map[string]*waha.Client
