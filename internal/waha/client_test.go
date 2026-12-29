@@ -49,3 +49,22 @@ func TestMaybeSent(t *testing.T) {
 		t.Error("nil = tidak ada masalah; error tak dikenal = anggap tidak pasti")
 	}
 }
+
+func TestQuoteRejected(t *testing.T) {
+	const req = `"request":{"path":"/api/sendText","body":{"text":"message id be in format","reply_to":"false_628@c.us_A"}}`
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"ID kutipan ditolak":           {&APIError{Status: 500, Body: `{"statusCode":500,"exception":{"message":"Message id be in format false_x_y"},` + req + `}`}, true},
+		"isian ditolak":                {&APIError{Status: 422, Body: `{"message":["reply_to must be a string"]}`}, true},
+		"error lain memuat permintaan": {&APIError{Status: 500, Body: `{"statusCode":500,"exception":{"message":"Timed Out"},` + req + `}`}, false},
+		"bukan JSON atau terpotong":    {&APIError{Status: 500, Body: `{"exception":{"message":"x"},"request":{"body":{"reply_to":"fal`}, false},
+		"gateway":                      {&APIError{Status: 504, Body: `{"message":"reply_to"}`}, false},
+		"tidak ada error":              {nil, false},
+	} {
+		if got := QuoteRejected(tc.err); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

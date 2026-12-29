@@ -37,7 +37,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("WAHA membalas %d: %s", e.Status, e.Body)
+	return fmt.Sprintf("WAHA membalas %d: %s", e.Status, e.Body[:min(len(e.Body), 500)])
 }
 
 // MaybeSent: err dari pengiriman tidak memastikan pesannya gagal; WAHA mungkin
@@ -61,10 +61,21 @@ func MaybeSent(err error) bool {
 // terkirim dan boleh dicoba lagi tanpa kutipan.
 func QuoteRejected(err error) bool {
 	var apiErr *APIError
-	return !MaybeSent(err) && errors.As(err, &apiErr) && quoteErr.MatchString(apiErr.Body)
+	if MaybeSent(err) || !errors.As(err, &apiErr) {
+		return false
+	}
+	// Error WAHA memuat ulang isi permintaan kita, termasuk reply_to dan teksnya.
+	// Itu bukan alasannya; tanpa dibuang, error apa pun akan cocok.
+	var body map[string]any
+	if json.Unmarshal([]byte(apiErr.Body), &body) != nil {
+		return false
+	}
+	delete(body, "request")
+	why, _ := json.Marshal(body)
+	return quoteErr.Match(why)
 }
 
-var quoteErr = regexp.MustCompile(`(?i)reply_?to|quoted|message id (?:must )?be in format`)
+var quoteErr = regexp.MustCompile(`(?i)\breply_?to\b|message id (?:must )?be in format`)
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
 	u := c.BaseURL + path
@@ -97,11 +108,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		msg := string(raw)
-		if len(msg) > 500 {
-			msg = msg[:500]
-		}
-		return &APIError{Status: resp.StatusCode, Body: msg}
+		return &APIError{Status: resp.StatusCode, Body: string(raw[:min(len(raw), 64<<10)])}
 	}
 	if out == nil || len(raw) == 0 {
 		return nil
