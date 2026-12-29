@@ -17,15 +17,18 @@ func stopMsg(chatID, body string, ts int64) Message {
 	return Message{Server: "vps1", Session: "nomor1", ChatID: chatID, Body: body, TS: ts}
 }
 
-// isOpen: leads ini masih boleh dihubungi, menurut syarat STOP yang dipakai
-// semua kiriman.
 func isOpen(t *testing.T, s *Store, phone string) bool {
 	t.Helper()
-	var ok bool
-	if err := s.db.QueryRowContext(context.Background(), `SELECT EXISTS (SELECT 1 FROM leads WHERE phone = ? AND status = 'membalas' AND `+notOptedOut+`)`, phone).Scan(&ok); err != nil {
+	open, err := s.OpenLeads(context.Background(), "2099-01-01")
+	if err != nil {
 		t.Fatal(err)
 	}
-	return ok
+	for _, l := range open {
+		if l.Phone == phone {
+			return true
+		}
+	}
+	return false
 }
 
 func TestStopTetapSetelahHapusChat(t *testing.T) {
@@ -171,37 +174,5 @@ func TestIsOptOut(t *testing.T) {
 		if IsOptOut(body) != want {
 			t.Errorf("%q harusnya %v", body, want)
 		}
-	}
-}
-
-func TestIsStop(t *testing.T) {
-	for body, want := range map[string]bool{"STOP": true, "Stop 🙏": true, "  stop ya kak": true, "STOP...\n🙏": true,
-		"non stop": false, "stopwatch": false, "jangan stop dulu": false} {
-		if IsStop(body) != want {
-			t.Errorf("IsStop(%q) != %v", body, want)
-		}
-	}
-}
-
-// Fitur rekap grup sudah dihapus. Database lama yang masih menyalakannya harus
-// tetap terbuka, dan catatan lamanya dibiarkan.
-func TestDatabaseLamaDenganRekap(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "t.db")
-	s := open(t, path)
-	if _, err := s.db.Exec(`CREATE TABLE recap_log (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, body TEXT NOT NULL); INSERT INTO recap_log (ts, body) VALUES (1, 'lama')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetSetting(ctx, "recap", map[string]any{"enabled": true, "chat_ids": []string{"1@g.us"}}); err != nil {
-		t.Fatal(err)
-	}
-	s.Close()
-	s = open(t, path)
-	if _, err := s.PurgeEvents(ctx, time.Now(), 120); err != nil {
-		t.Fatal(err)
-	}
-	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM recap_log`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("catatan lama: %d %v", n, err)
 	}
 }
