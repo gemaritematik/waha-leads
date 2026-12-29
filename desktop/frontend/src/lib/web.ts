@@ -1,6 +1,7 @@
 // Implementasi Api untuk dashboard web yang disajikan backend di /dashboard.
 // Memanggil /api/... di origin yang sama (tanpa CORS). Token login disimpan di
-// sessionStorage: hilang saat tab ditutup, tetap ada saat halaman di-refresh.
+// localStorage supaya berlaku di semua tab: link percakapan (#chat/<id>) yang
+// dibuka di tab baru tidak meminta login lagi. Masa berlakunya diatur server.
 
 import type { Api, ImportResult } from "./api";
 
@@ -10,15 +11,37 @@ const USER_KEY = "waha-leads.username";
 const SESSION_EXPIRED = "SESSION_EXPIRED";
 const UNREACHABLE = "UNREACHABLE:";
 
-export const hasWebSession = () => !!sessionStorage.getItem(TOKEN_KEY);
+// Rilis lama menyimpan token per tab: pindahkan supaya yang sedang masuk tidak
+// perlu login ulang.
+const perTab = sessionStorage.getItem(TOKEN_KEY);
+if (perTab) {
+  if (!localStorage.getItem(TOKEN_KEY)) localStorage.setItem(TOKEN_KEY, perTab);
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+
+export const hasWebSession = () => !!localStorage.getItem(TOKEN_KEY);
+
+/** Panggil fn saat tab lain masuk atau keluar. Mengembalikan fungsi untuk berhenti. */
+export function onWebSession(fn: (authed: boolean) => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === TOKEN_KEY || e.key === null) fn(hasWebSession());
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
+/** Buang token yang ditolak server, kecuali tab lain sudah login ulang. */
+function dropToken(tok: string) {
+  if (localStorage.getItem(TOKEN_KEY) === tok) localStorage.removeItem(TOKEN_KEY);
+}
 
 async function request<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
   const headers: Record<string, string> = {};
   // FormData: browser sendiri yang mengisi Content-Type beserta boundary-nya.
   const form = body instanceof FormData;
   if (body !== undefined && !form) headers["Content-Type"] = "application/json";
+  const tok = auth ? localStorage.getItem(TOKEN_KEY) : null;
   if (auth) {
-    const tok = sessionStorage.getItem(TOKEN_KEY);
     if (!tok) throw SESSION_EXPIRED;
     headers.Authorization = `Bearer ${tok}`;
   }
@@ -30,7 +53,7 @@ async function request<T>(method: string, path: string, body?: unknown, auth = t
   }
   const raw = await resp.text();
   if (resp.status === 401) {
-    if (auth) sessionStorage.removeItem(TOKEN_KEY);
+    if (tok) dropToken(tok);
     throw SESSION_EXPIRED;
   }
   if (!resp.ok) {
@@ -65,10 +88,13 @@ function fileURL(id: string): Promise<string> {
   let p = blobs.get(id);
   if (!p) {
     p = (async () => {
-      const tok = sessionStorage.getItem(TOKEN_KEY);
+      const tok = localStorage.getItem(TOKEN_KEY);
       if (!tok) throw SESSION_EXPIRED;
       const resp = await fetch(`/api/files/${enc(id)}`, { headers: { Authorization: `Bearer ${tok}` } });
-      if (resp.status === 401) throw SESSION_EXPIRED;
+      if (resp.status === 401) {
+        dropToken(tok);
+        throw SESSION_EXPIRED;
+      }
       if (!resp.ok) throw resp.status === 404 ? "File sudah tidak ada di server." : `Server membalas ${resp.status}`;
       return URL.createObjectURL(await resp.blob());
     })();
@@ -90,7 +116,7 @@ export const webApi: Api = {
         { username, password },
         false,
       );
-      sessionStorage.setItem(TOKEN_KEY, out.token);
+      localStorage.setItem(TOKEN_KEY, out.token);
       localStorage.setItem(USER_KEY, username);
       return { expiresAt: out.expires_at };
     } catch (e) {
@@ -104,7 +130,7 @@ export const webApi: Api = {
     } catch {
       /* sesi mungkin sudah habis; tetap keluar */
     }
-    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
   },
   Accounts: () => request("GET", "/api/accounts"),
   Leads(status, q, server, session, waCheck, label, hasDraft) {

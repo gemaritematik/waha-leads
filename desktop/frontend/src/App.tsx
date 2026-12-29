@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, isMock, isWeb } from "@/lib/api";
-import { hasWebSession } from "@/lib/web";
+import { hasWebSession, onWebSession } from "@/lib/web";
 import { isAccountsHash, leadFromHash } from "@/lib/chatlink";
 import { SessionContext } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,7 @@ import { TemplatesPage } from "@/pages/templates";
 type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "recap" | "accounts" | "servers" | "chatgpt" | "mcp";
 
 export default function App() {
-  // Web: tetap masuk setelah refresh selama token di sessionStorage masih ada.
+  // Web: tetap masuk setelah refresh dan di tab baru selama token tersimpan.
   const [authed, setAuthed] = useState(() => isWeb && hasWebSession());
   const [notice, setNotice] = useState("");
   const [page, setPage] = useState<Page>(() => (leadFromHash() ? "chat" : isAccountsHash() ? "accounts" : "followups"));
@@ -39,8 +39,17 @@ export default function App() {
   const [serverCount, setServerCount] = useState<number | null>(null);
 
   const expire = useCallback(() => {
+    if (isWeb && hasWebSession()) return; // tab lain sudah login ulang
     setAuthed(false);
     setNotice("Sesi login habis, silakan masuk lagi.");
+  }, []);
+  // Masuk atau keluar di satu tab berlaku untuk tab lain yang terbuka.
+  useEffect(() => {
+    if (!isWeb) return;
+    return onWebSession((ok) => {
+      setNotice("");
+      setAuthed(ok);
+    });
   }, []);
   const session = useMemo(() => ({ expire }), [expire]);
 
