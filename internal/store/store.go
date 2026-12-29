@@ -832,8 +832,14 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 
 	var leadID sql.NullInt64
 	if phone != "" {
-		if !m.FromMe && IsOptOut(m.Body) {
-			if err := recordOptOut(ctx, tx, phone, m.TS); err != nil {
+		switch {
+		case m.FromMe:
+		case IsOptOut(m.Body):
+			if err := recordOptOut(ctx, tx, phone, m.Body, m.TS); err != nil {
+				return nil, err
+			}
+		case MaybeOptOut(m.Body) && (!known || !oldLead.Valid): // riwayat yang dibaca ulang tidak menahan lagi
+			if err := holdOptOut(ctx, tx, phone, m.Body, m.TS); err != nil {
 				return nil, err
 			}
 		}

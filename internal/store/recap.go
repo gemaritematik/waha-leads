@@ -3,16 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
-	"regexp"
 	"strings"
 	"time"
 )
-
-// stopRe: balasan yang diawali "STOP" (boleh didahului emoji/tanda baca).
-var stopRe = regexp.MustCompile(`(?i)^[^\pL\pN]*stop\b`)
-
-// IsStop: kontak minta berhenti dihubungi.
-func IsStop(body string) bool { return stopRe.MatchString(body) }
 
 // OpenLead: leads yang masih terbuka beserta pesan terakhirnya.
 type OpenLead struct {
@@ -28,7 +21,7 @@ func (s *Store) OpenLeads(ctx context.Context, today string) ([]OpenLead, error)
 	leads, err := s.queryLeads(ctx, `SELECT `+leadCols+` FROM leads
 		WHERE (status IN ('membalas','minat')
 		   OR (next_followup != '' AND next_followup <= ? AND status NOT IN ('deal','tidak_minat')))
-		  AND `+notOptedOut+`
+		  AND `+notStopped+`
 		ORDER BY MAX(last_inbound_at, last_outbound_at), id`, today)
 	if err != nil {
 		return nil, err
@@ -67,7 +60,7 @@ func (s *Store) StopCounts(ctx context.Context, day string) (map[Account]int, in
 			return nil, 0, err
 		}
 		k := a.Server + "|" + a.Session + "|" + chat
-		if IsStop(body) && !seen[k] {
+		if IsOptOut(body) && !seen[k] {
 			seen[k], all[chat] = true, true
 			out[a]++
 		}

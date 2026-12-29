@@ -155,11 +155,13 @@ func registerAISettings(s *server.MCPServer, a *app.App) {
 	s.AddTool(mcp.NewTool("save_persona",
 		mcp.WithDescription("Simpan persona untuk auto follow up, misalnya dari instruksi yang sedang dipakai di percakapan ini. Nama baru = persona baru. "+
 			"Kalau namanya sudah ada, panggilan pertama hanya menampilkan isi lama; panggil lagi dengan confirm=true setelah pemilik setuju menggantinya. "+
+			"Kalau persona itu sedang dipakai mode kirim otomatis, yang dibutuhkan bukan confirm tapi confirm_code dari panggilan pertama, dengan isian lain persis sama. "+
 			"facts berisi hal yang boleh disebut AI (program, harga, jadwal); tulis hanya yang dinyatakan pemilik, jangan mengarang."+onlyOnRequest),
 		mcp.WithString("name", mcp.Required(), mcp.Description("Nama persona.")),
 		mcp.WithString("instructions", mcp.Required(), mcp.Description("Gaya bicara, tujuan, dan batasan. Maks 8000 karakter.")),
 		mcp.WithString("facts", mcp.Description("Fakta yang boleh disebut. Kosong saat mengganti = fakta lama dipertahankan.")),
 		mcp.WithBoolean("confirm", mcp.Description("true untuk mengganti persona yang sudah ada, setelah pemilik setuju.")),
+		mcp.WithString("confirm_code", mcp.Description("Kode dari panggilan pertama, hanya setelah pemilik setuju. Untuk persona yang dipakai mode otomatis.")),
 		mcp.WithDestructiveHintAnnotation(true),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		p := store.Persona{Name: req.GetString("name", ""), Instructions: req.GetString("instructions", ""), Facts: req.GetString("facts", "")}
@@ -171,7 +173,11 @@ func registerAISettings(s *server.MCPServer, a *app.App) {
 			return errResult(err)
 		}
 		if err == nil {
-			if !req.GetBool("confirm", false) {
+			live, err := a.PersonaSends(ctx, old.ID)
+			if err != nil {
+				return errResult(err)
+			}
+			if !live && !req.GetBool("confirm", false) {
 				return jsonResult(map[string]any{"tersimpan": false, "persona_lama": old,
 					"catatan": "Persona dengan nama ini sudah ada. Tunjukkan perbedaannya ke pemilik, lalu panggil lagi dengan confirm=true kalau pemilik setuju menggantinya."})
 			}
@@ -179,6 +185,14 @@ func registerAISettings(s *server.MCPServer, a *app.App) {
 			if p.Facts == "" {
 				p.Facts = old.Facts
 			}
+			prev, saved, err := a.SavePersonaWithCode(ctx, p, strings.TrimSpace(req.GetString("confirm_code", "")))
+			if err != nil {
+				return errResult(err)
+			}
+			if prev != nil {
+				return jsonResult(map[string]any{"tersimpan": false, "persona_lama": old, "yang_akan_terjadi": prev.Effects, "confirm_code": prev.ConfirmCode, "catatan": prev.Note})
+			}
+			return mcp.NewToolResultText(fmt.Sprintf("Persona %q diperbarui.", saved.Name)), nil
 		}
 		saved, err := a.Store.SavePersona(ctx, p)
 		if err != nil {

@@ -205,8 +205,8 @@ func TestRecapBanyakGrup(t *testing.T) {
 func TestStopDetection(t *testing.T) {
 	for body, want := range map[string]bool{"STOP": true, "Stop 🙏": true, "  stop ya kak": true, "STOP...\n🙏": true,
 		"non stop": false, "stopwatch": false, "jangan stop dulu": false} {
-		if store.IsStop(body) != want {
-			t.Errorf("IsStop(%q) != %v", body, want)
+		if store.IsOptOut(body) != want {
+			t.Errorf("IsOptOut(%q) != %v", body, want)
 		}
 	}
 }

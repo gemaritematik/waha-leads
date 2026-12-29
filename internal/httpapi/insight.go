@@ -94,6 +94,17 @@ func registerInsight(mux *http.ServeMux, a *app.App, adminOnly func(http.Handler
 	mux.Handle("POST /api/leads/{id}/handover/done", withID(func(w http.ResponseWriter, r *http.Request, id int64) {
 		reply(w, nil, a.Store.CloseHandover(r.Context(), id))
 	}))
+	// Kontak yang minta berhenti, dan yang masih perlu diputuskan orang.
+	mux.Handle("GET /api/opt-outs", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		list, err := a.Store.OptOuts(r.Context())
+		reply(w, map[string]any{"entries": list}, err)
+	}))
+	mux.Handle("POST /api/opt-outs/{phone}/allow", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, nil, a.AllowContact(r.Context(), r.PathValue("phone")))
+	}))
+	mux.Handle("POST /api/opt-outs/{phone}/confirm", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, nil, a.Store.ConfirmOptOut(r.Context(), r.PathValue("phone")))
+	}))
 	mux.Handle("GET /api/ai/usage", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		days, _ := strconv.Atoi(r.URL.Query().Get("days"))
 		if days <= 0 || days > 365 {
