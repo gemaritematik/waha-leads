@@ -144,7 +144,7 @@ func TestChatGPTUjungKeUjung(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	for _, want := range []string{"list_accounts", "read_chat", "send_message", "list_leads", "update_lead", "recap",
-		"create_session", "get_session_qr", "start_session", "restart_session", "delete_session"} {
+		"create_session", "get_session_qr", "start_session", "restart_session", "set_chat_store", "delete_session"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("tool harian %s tidak ada", want)
 		}

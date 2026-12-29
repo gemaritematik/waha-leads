@@ -185,18 +185,51 @@ func chatStoreState(cfg map[string]any) string {
 // sesi yang sudah ada. Config lain dibiarkan. WAHA me-restart sesi yang sedang
 // jalan. Tombolnya eksplisit, jadi tidak ikut WAHA_NOWEB_FULL_SYNC.
 func (a *App) EnableChatStore(ctx context.Context, server, session string) error {
-	defer a.resetInbox()
+	_, err := a.SetChatStore(ctx, server, session, true, true)
+	return err
+}
+
+// ChatStoreState: keadaan penyimpanan chat satu sesi sekarang (ChatStoreOn, ...).
+func (a *App) ChatStoreState(ctx context.Context, server, session string) (string, error) {
 	_, c, err := a.Client(server)
 	if err != nil {
-		return err
+		return "", err
 	}
 	s, err := c.GetSession(ctx, session)
 	if err != nil {
-		return fmt.Errorf("baca sesi %s: %w", session, err)
+		return "", fmt.Errorf("baca sesi %s: %w", session, err)
 	}
 	cfg, _, err := parseConfig(s.Config)
 	if err != nil {
-		return err
+		return "", err
+	}
+	return chatStoreState(cfg), nil
+}
+
+// SetChatStore mengatur store NOWEB dan full sync satu sesi. changed = false
+// berarti sudah sesuai, jadi sesi tidak di-restart.
+func (a *App) SetChatStore(ctx context.Context, server, session string, enabled, fullSync bool) (changed bool, err error) {
+	want := ChatStoreOff
+	switch {
+	case enabled && fullSync:
+		want = ChatStoreOn
+	case enabled:
+		want = ChatStoreNoFullSync
+	case fullSync:
+		return false, errors.New("full sync butuh penyimpanan chat yang aktif")
+	}
+	defer a.resetInbox()
+	_, c, err := a.Client(server)
+	if err != nil {
+		return false, err
+	}
+	s, err := c.GetSession(ctx, session)
+	if err != nil {
+		return false, fmt.Errorf("baca sesi %s: %w", session, err)
+	}
+	cfg, _, err := parseConfig(s.Config)
+	if err != nil {
+		return false, err
 	}
 	if cfg == nil {
 		cfg = map[string]any{}
@@ -205,20 +238,20 @@ func (a *App) EnableChatStore(ctx context.Context, server, session string) error
 	if noweb == nil {
 		noweb = map[string]any{}
 	}
-	if chatStoreState(cfg) == ChatStoreOn {
-		return nil // sudah aktif, tidak perlu restart sesi
+	if chatStoreState(cfg) == want {
+		return false, nil
 	}
 	st, _ := noweb["store"].(map[string]any)
 	if st == nil {
 		st = map[string]any{}
 	}
-	st["enabled"], st["fullSync"] = true, true
+	st["enabled"], st["fullSync"] = enabled, fullSync
 	noweb["store"] = st
 	cfg["noweb"] = noweb
 	if err := c.UpdateSessionConfig(ctx, session, cfg); err != nil {
-		return fmt.Errorf("perbarui config sesi %s: %w", session, err)
+		return false, fmt.Errorf("perbarui config sesi %s: %w", session, err)
 	}
-	return nil
+	return true, nil
 }
 
 // DeleteSession menghapus sesi dari WAHA. Leads dan chat tercatat tetap ada.

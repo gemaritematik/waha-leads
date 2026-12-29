@@ -163,6 +163,8 @@ func registerSessions(s *server.MCPServer, a *app.App, qrTool string, widget boo
 		return started(srv, session, "di-restart")
 	})
 
+	registerChatStore(s, a)
+
 	s.AddTool(mcp.NewTool("delete_session",
 		mcp.WithDescription("Hapus nomor dari WAHA, dua langkah. Sesi dimatikan, di-logout, dan dihapus; untuk memakainya lagi harus dibuat dan scan QR ulang. "+
 			"Leads dan chat yang sudah tercatat tidak terhapus. Langkah 1: panggil TANPA confirm_code; sesi belum dihapus, hasilnya pratinjau dan confirm_code. "+
