@@ -234,6 +234,7 @@ export const webApi: Api = {
   ApproveReply: (id, body) => request("POST", `/api/autoreply/drafts/${id}/approve`, { body }),
   DiscardReply: (id) => request("POST", `/api/autoreply/drafts/${id}/discard`),
   RetryAutoReply: (id, code) => request("POST", `/api/autoreply/${id}/retry`, { confirm_code: code }),
+  AnswerWithAI: (target, code) => request("POST", "/api/autoreply/answer", { ...target, confirm_code: code }),
   AutoReplyHistory: (before) => request("GET", `/api/autoreply/history?before=${before}`),
   TestAutoReply: (input) => request("POST", "/api/autoreply/test", input),
   Handlers: (items) => request("POST", "/api/handlers", { items }),

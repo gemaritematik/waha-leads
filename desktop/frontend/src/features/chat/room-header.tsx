@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { accountLabel } from "@/lib/accounts";
 import type { Account, InboxChat, Lead } from "@/lib/api";
 import { cn, formatPhone } from "@/lib/utils";
+import { AnswerNow } from "./answer-now";
 import { Avatar } from "./avatar";
 import { displayName, isGroup } from "./identity";
 
@@ -18,6 +19,8 @@ export function RoomHeader({
   loading,
   onReload,
   onDelete,
+  unanswered,
+  onAnswered,
 }: {
   chat: InboxChat;
   lead: Lead | null;
@@ -29,6 +32,10 @@ export function RoomHeader({
   loading: boolean;
   onReload: () => void;
   onDelete: () => void;
+  /** ID pesan terakhir kalau dari pelanggan dan belum dibalas; kosong = tidak ada. */
+  unanswered: string;
+  /** Balasan AI sedang dikirim: muat ulang isi chat. */
+  onAnswered: () => void;
 }) {
   const leadId = lead?.id ?? chat.lead_id;
   return (
@@ -74,8 +81,16 @@ export function RoomHeader({
     </header>
       {/* Baris sendiri, supaya nama kontak tidak terhimpit di layar laptop. */}
       {leadId && !isGroup(chat) && (
-        <div className="shrink-0 border-t border-l border-line bg-paper px-4 py-1.5">
+        <div className="flex shrink-0 items-center gap-2.5 border-t border-l border-line bg-paper px-4 py-1.5">
           <HandlerSwitch key={`${chat.server}/${chat.session}/${leadId}`} inline info target={{ server: chat.server, session: chat.session, lead_id: leadId }} />
+          {unanswered && (
+            <AnswerNow
+              key={`${chat.server}/${chat.session}/${leadId}/${unanswered}`}
+              target={{ server: chat.server, session: chat.session, lead_id: leadId }}
+              name={displayName(chat)}
+              onSent={onAnswered}
+            />
+          )}
         </div>
       )}
     </>
