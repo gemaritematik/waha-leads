@@ -184,8 +184,8 @@ func TestEndToEnd(t *testing.T) {
 
 	// ---- MCP admin: buat sesi di WAHA asli ----
 	adm := mcpClient(t, base+"/mcp/admin", env(t, "E2E_MCP_ADMIN_TOKEN"))
-	if n := len(toolNames(t, adm)); n != 48 {
-		t.Fatalf("MCP admin harus 48 tools, dapat %d", n)
+	if n := len(toolNames(t, adm)); n != 49 {
+		t.Fatalf("MCP admin harus 49 tools, dapat %d", n)
 	}
 	// Nama unik: logout di WAHA tidak menghapus sesi, jadi sisa tes lama bisa bentrok.
 	sess := fmt.Sprintf("e2e%d", time.Now().Unix()%1000000)

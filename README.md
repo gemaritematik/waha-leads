@@ -14,8 +14,8 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 | Endpoint | Token | Tools |
 | --- | --- | --- |
 | `/mcp` | `MCP_TOKEN` | 30 tools harian |
-| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 30 tools harian + 18 tools admin |
-| `/mcp/chatgpt` | Login OAuth dengan akun admin | 30 tools harian + 6 tools kelola nomor + 9 tools AI + 1 khusus widget |
+| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 30 tools harian + 19 tools admin |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 30 tools harian + 6 tools kelola nomor + 9 tools AI + 1 tool template + 1 khusus widget |
 
 Harian:
 
@@ -41,7 +41,7 @@ Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_num
 
 **Intelijen leads di MCP.** Semua endpoint: `list_hot_leads` (skor dan alasannya, intent, saran), `get_lead_insight`, dan `ai_usage`. Hanya di ChatGPT dan admin: `analyze_lead`, `save_lead_memory`, dan `resolve_handover`. Hanya di admin: `audit_log`.
 
-**Automation di MCP hanya-baca.** Lewat MCP hanya bisa melihat: `list_templates`, `render_template`, `autosend_status` (nomor pengirim, jeda, jam aktif, antrian, log), `stats` (ringkasan monitoring harian), dan `list_leads ada_pesan=true` (leads yang sudah dipasangi pesan). Mengubah template, memasang pesan ke leads, dan menyalakan/mematikan rotator hanya dari dashboard. `update_lead` tidak menerima `draft`, dan kolom `pesan`/`template` di `import_leads` lewat MCP diabaikan.
+**Automation di MCP hanya-baca.** Lewat MCP hanya bisa melihat: `list_templates`, `render_template`, `autosend_status` (nomor pengirim, jeda, jam aktif, antrian, log), `stats` (ringkasan monitoring harian), dan `list_leads ada_pesan=true` (leads yang sudah dipasangi pesan). Memasang pesan ke leads dan menyalakan/mematikan rotator hanya dari dashboard. Pengecualian: `save_template` (hanya di ChatGPT dan admin) membuat template, atau menggantinya dengan `confirm=true` setelah isi lamanya ditampilkan; tidak mengirim apa pun. `update_lead` tidak menerima `draft`, dan kolom `pesan`/`template` di `import_leads` lewat MCP diabaikan.
 
 **Connector claude.ai.** Connector claude.ai (Settings → Connectors) tidak bisa mengirim header `Authorization`, jadi tersedia URL dengan token di path: `/mcp/k/<MCP_TOKEN>` dan `/mcp/admin/k/<MCP_ADMIN_TOKEN>` (token salah = 404). URL lengkapnya ada di halaman Akses MCP. Perlakukan URL ini seperti password.
 
@@ -62,7 +62,7 @@ Yang terbuka: tools harian ditambah `create_session`, `get_session_qr`, `start_s
 **Label & pesan per leads dari CSV.** Impor CSV dari dashboard mengenali kolom `nama`, `nomor` (wajib), `label` (atau `kategori`: orang tua, siswa, ...), `alamat`, `sumber`, `pesan` (teks pesan auto kirim, boleh `{nama}` dst.), dan `template` (nama template tersimpan, dipakai kalau `pesan` kosong). Pesan disimpan di baris leads yang sama dan itulah yang dikirim rotator. Nomor yang sudah ada tidak ditimpa; hanya label dan pesan yang masih kosong yang diisi. Label bisa diubah di panel leads, difilter di tabel (`GET /api/leads?label=`, `"-"` = belum berlabel), dihitung per label (`GET /api/leads/labels`), dan dipakai untuk isi pesan massal. MCP: `list_leads` (`label`, `per_label`, `ada_pesan`), `update_lead` (`label`), `import_leads` (tanpa kolom `pesan`/`template`).
 
 **Template, auto kirim (rotator), cek nomor.**
-- *Template pesan* (menu Template pesan, MCP hanya baca: `list_templates`/`render_template`): isian `{nama}`, `{kategori}`, `{alamat}`, `{nomor}` diisi dari data leads; isian kosong dihapus rapi.
+- *Template pesan* (menu Template pesan, MCP: `list_templates`/`render_template`, dan `save_template` di ChatGPT dan admin): isian `{nama}`, `{kategori}`, `{alamat}`, `{nomor}` diisi dari data leads; isian kosong dihapus rapi.
 - *Pesan auto kirim per leads*: hanya calon leads (status `belum_dichat`, belum pernah dikirimi). Diisi per leads di panel leads, massal di menu Auto kirim, atau kolom CSV saat impor dari dashboard. Tabel leads bisa disaring ke yang **belum punya pesan** (dropdown "Semua pesan / Sudah ada pesan / Belum ada pesan", juga `GET /api/leads?has_draft=true|false` dan MCP `list_leads` dengan `ada_pesan`), supaya kelihatan mana yang masih perlu dipasangi template.
 - *Tindakan massal dari tabel leads*: centang baris di tabel Leads (ada "pilih semua" di kepala kolom, mengikuti filter yang sedang aktif), lalu pilih tindakan di bilah yang muncul. **Isi pesan dari template** menampilkan contoh hasil untuk leads pertama dan berapa yang akan dilewati; hanya calon leads yang terisi. **Pindahkan ke nomor** menetapkan nomor pemegang untuk banyak leads sekaligus, atau melepaskannya supaya rotator bebas memilih (`POST /api/leads/assign` dengan `lead_ids` dan `server`/`session`; keduanya kosong = lepas). Leads yang sudah ada percakapannya tidak ikut dipindah, karena di situ nomor pemegang adalah catatan siapa yang benar-benar mengirim, bukan pilihan.
 - *Isi pesan massal* (kartu "Isi pesan ke calon leads" di menu Auto kirim): pilih template, lalu saring calon leads per nomor pemegang, kategori (label), dan status cek nomor WA (valid / tidak valid / belum dicek), dengan pilihan jangan menimpa leads yang sudah punya pesan. Jumlah yang cocok ditampilkan sebelum diisi. Bisa langsung **Isi pesan ke semua**, atau **Pilih sendiri…** untuk meninjau daftarnya dan mencentang satu per satu (ada "Pilih semua"). Daftar calon: `GET /api/leads/candidates?server=&session=&label=&wa_check=&only_empty=`; pengisiannya `POST /api/leads/drafts` dengan filter yang sama plus `lead_ids` opsional untuk membatasi ke yang dipilih.
