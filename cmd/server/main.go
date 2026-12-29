@@ -75,6 +75,7 @@ func main() {
 	}()
 
 	go a.RunAutoSend(ctx) // mati sendiri kalau auto kirim tidak dinyalakan
+	go a.RunFollowUp(ctx) // draft follow up oleh AI; bawaannya mati
 	go a.RunRecap(ctx)    // rekap leads tiap jam ke grup; juga bawaannya mati
 	go connector.Run(ctx) // bersihkan data OAuth kedaluwarsa tiap jam
 	<-ctx.Done()

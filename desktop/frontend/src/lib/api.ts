@@ -512,6 +512,89 @@ export interface Stats {
   capacity_per_day: number;
 }
 
+/** Penyedia AI yang alamatnya sudah diketahui sistem; "custom" = isi sendiri. */
+export interface AIPreset {
+  kind: string;
+  label: string;
+  base_url: string;
+}
+
+export interface AIProvider {
+  id: number;
+  name: string;
+  kind: string;
+  kind_label: string;
+  base_url: string;
+  api_key_hint: string;
+  model: string;
+  /** Yang dipakai menulis draft auto follow up. */
+  main: boolean;
+  status: "ok" | "error" | "unknown";
+  error?: string;
+  latency_ms: number;
+  checked_at: number;
+}
+
+export interface AIInput {
+  id?: number;
+  name: string;
+  kind: string;
+  base_url: string;
+  /** null = pakai API key yang tersimpan. */
+  api_key: string | null;
+  model: string;
+  force?: boolean;
+}
+
+export interface Persona {
+  id: number;
+  name: string;
+  instructions: string;
+  facts: string;
+}
+
+export type FollowScope = "semua" | "belum_balas" | "minat";
+
+export interface FollowUpConfig {
+  enabled: boolean;
+  /** true = kirim tanpa ditinjau, kecuali draft yang perlu dicek. */
+  auto: boolean;
+  persona_id: number;
+  scope: FollowScope;
+  days: number[];
+  start_hour: number;
+  end_hour: number;
+  daily_limit: number;
+}
+
+export interface FollowUpDraft {
+  id: number;
+  lead_id: number;
+  step: number;
+  body: string;
+  status: "review" | "approved" | "sending" | "sent" | "discarded" | "uncertain";
+  reason?: string;
+  provider: string;
+  model: string;
+  persona: string;
+  created_at: number;
+  updated_at: number;
+  name: string;
+  phone: string;
+  label: string;
+  server: string;
+  session: string;
+}
+
+export interface FollowUpStatus {
+  config: FollowUpConfig;
+  active: boolean;
+  drafts: FollowUpDraft[];
+  recent: FollowUpDraft[];
+  draft_today: number;
+  error?: string;
+}
+
 export interface Api {
   GetSettings(): Promise<Settings>;
   Login(baseUrl: string, username: string, password: string): Promise<{ expiresAt: string }>;
@@ -558,6 +641,24 @@ export interface Api {
   QuickReplies(): Promise<QuickReply[]>;
   SaveQuickReply(q: QuickReply): Promise<QuickReply>;
   DeleteQuickReply(id: number): Promise<void>;
+  AIProviders(): Promise<{ providers: AIProvider[]; presets: AIPreset[] }>;
+  /** Dites dulu; gagal tes = error berawalan UNREACHABLE, bisa diulang dengan force. */
+  SaveAI(input: AIInput): Promise<AIProvider>;
+  DeleteAI(id: number): Promise<void>;
+  TestAI(id: number): Promise<AIProvider>;
+  SetMainAI(id: number): Promise<AIProvider>;
+  /** Memeriksa API key sekaligus mengambil daftar modelnya. */
+  AIModels(input: AIInput): Promise<{ models: string[] }>;
+  Personas(): Promise<Persona[]>;
+  SavePersona(p: Persona): Promise<Persona>;
+  DeletePersona(id: number): Promise<void>;
+  /** Contoh pesan dari AI; tidak menyimpan dan tidak mengirim. lead_id 0 = obrolan contoh. */
+  TryPersona(input: Persona & { lead_id: number }): Promise<{ text: string; warning: string }>;
+  FollowUpStatus(): Promise<FollowUpStatus>;
+  SetFollowUp(cfg: FollowUpConfig): Promise<FollowUpStatus>;
+  /** body "" = kirim isi apa adanya. */
+  ApproveFollowUp(id: number, body: string): Promise<void>;
+  DiscardFollowUp(id: number): Promise<void>;
   ApplyDrafts(input: DraftInput): Promise<{ updated: number }>;
   /** Calon leads yang cocok dengan filter, untuk ditinjau sebelum diisi pesan. */
   Candidates(filter: CandidateFilter): Promise<Lead[]>;
