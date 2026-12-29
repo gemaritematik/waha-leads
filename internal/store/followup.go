@@ -75,6 +75,9 @@ const FollowUpKey = "followup"
 // sama dengan perubahan statusnya, jadi tidak bisa memakai pengaturan lama.
 const followAuto = `COALESCE((SELECT json_extract(value, '$.auto') FROM settings WHERE key = '` + FollowUpKey + `'), 0) = 1`
 
+// followOn: auto follow up sedang menyala.
+const followOn = `COALESCE((SELECT json_extract(value, '$.enabled') FROM settings WHERE key = '` + FollowUpKey + `'), 0) = 1`
+
 // Status draft follow up.
 const (
 	FollowReview    = "review"    // menunggu ditinjau
@@ -479,10 +482,11 @@ func (s *Store) ApproveFollowUp(ctx context.Context, id int64, body string, at t
 }
 
 // ClaimFollowUp menandai draft sedang dikirim. false = tidak boleh dikirim:
-// sudah diambil, dibuang, atau disetujui otomatis padahal modenya Tinjau dulu.
+// sudah diambil, dibuang, fiturnya baru dimatikan, atau disetujui otomatis
+// padahal modenya Tinjau dulu.
 func (s *Store) ClaimFollowUp(ctx context.Context, id int64, at time.Time) (bool, error) {
 	return s.changed(ctx, `UPDATE followups SET status = 'sending', reason = '', updated_at = ?
-		WHERE id = ? AND status = 'approved' AND (manual = 1 OR `+followAuto+`)`, at.Unix(), id)
+		WHERE id = ? AND status = 'approved' AND `+followOn+` AND (manual = 1 OR `+followAuto+`)`, at.Unix(), id)
 }
 
 // HoldFollowUps mengembalikan draft yang disetujui otomatis ke peninjauan kalau
