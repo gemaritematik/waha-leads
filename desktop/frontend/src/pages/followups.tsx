@@ -84,6 +84,10 @@ export function FollowupsPage({ onCount }: { onCount: (n: number) => void }) {
           id={selected}
           accounts={accounts}
           onClose={() => setSelected(undefined)}
+          onDeleted={() => {
+            setSelected(undefined);
+            void load();
+          }}
           onChanged={(l) => setLeads((ls) => ls?.map((x) => (x.id === l.id ? l : x)) ?? null)}
         />
       )}

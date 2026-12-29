@@ -139,6 +139,42 @@ def main() -> int:
 
         check("tab status memfilter", status_tab)
 
+        # ---- Hapus leads dan chat ----
+        def delete_leads():
+            page.locator("aside nav").get_by_text("Leads", exact=True).click()
+            tab(page, "Semua").click()
+            total = tab_count(page, "Semua")
+            name = "Kursus Komputer Delta"
+            row(page, name).click()
+            page.get_by_role("button", name="Hapus leads").click()
+            page.get_by_role("dialog").get_by_role("button", name="Batal").click()
+            expect(row(page, name)).to_have_count(1)
+            page.get_by_role("button", name="Hapus leads").click()
+            page.get_by_role("dialog").get_by_role("button", name="Hapus leads").click()
+            expect(row(page, name)).to_have_count(0)
+            expect(tab(page, "Semua")).to_have_text(re.compile(rf"{total - 1}$"))
+            for i in range(2):
+                page.locator("tbody tr").nth(i).locator("input[type=checkbox]").check()
+            page.get_by_role("button", name="Hapus", exact=True).click()
+            page.get_by_role("dialog").get_by_role("button", name="Hapus 2 leads").click()
+            expect(page.get_by_text("2 leads dihapus.")).to_be_visible()
+            expect(tab(page, "Semua")).to_have_text(re.compile(rf"{total - 3}$"))
+
+        check("hapus leads: dari panel dan massal", delete_leads)
+
+        def delete_chat():
+            page.locator("aside nav").get_by_text("Chat", exact=True).click()
+            items = page.get_by_role("tab", name=re.compile("^Semua"))
+            expect(items).to_have_text(re.compile(r"[1-9]\d*$"))
+            n = int(re.search(r"(\d+)$", items.inner_text().strip()).group(1))
+            page.locator("section").first.locator("div.overflow-y-auto button").first.click()
+            page.get_by_role("button", name="Hapus chat").click()
+            page.get_by_role("dialog").get_by_role("button", name="Hapus chat").click()
+            expect(items).to_have_text(re.compile(rf"{n - 1}$"))
+            expect(page.get_by_role("button", name="Hapus chat")).to_have_count(0)
+
+        check("hapus chat dari dashboard", delete_chat)
+
         # ---- Follow up hari ini ----
         def followups():
             page.locator("aside nav").get_by_text("Follow up hari ini").click()

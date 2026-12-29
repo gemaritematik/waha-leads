@@ -407,6 +407,18 @@ func (a *App) ApplyDrafts(input map[string]any) (any, error) {
 	return out, a.call(http.MethodPost, "/api/leads/drafts", input, &out)
 }
 
+// DeleteLeads: hapus leads beserta riwayat chat tercatatnya.
+func (a *App) DeleteLeads(ids []int64) (any, error) {
+	var out any
+	return out, a.call(http.MethodPost, "/api/leads/delete", map[string]any{"lead_ids": ids}, &out)
+}
+
+// DeleteChat: hapus chat dari dashboard (WhatsApp di HP tidak berubah).
+func (a *App) DeleteChat(server, session, chat string) error {
+	return a.call(http.MethodDelete, "/api/inbox/chats?server="+url.QueryEscape(server)+"&session="+url.QueryEscape(session)+
+		"&chat="+url.QueryEscape(chat), nil, nil)
+}
+
 // AssignLeads: pindahkan banyak leads ke satu nomor WA sekaligus.
 func (a *App) AssignLeads(input map[string]any) (any, error) {
 	var out any

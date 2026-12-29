@@ -558,6 +558,7 @@ export interface Api {
   /** Calon leads yang cocok dengan filter, untuk ditinjau sebelum diisi pesan. */
   Candidates(filter: CandidateFilter): Promise<Lead[]>;
   /** Pindahkan banyak leads ke satu nomor WA; server & session kosong melepaskan. */
+  DeleteLeads(ids: number[]): Promise<{ deleted: number }>;
   AssignLeads(input: { lead_ids: number[]; server: string; session: string }): Promise<{ updated: number }>;
   /** day "" = hari ini WIB; days = panjang tren (default 14);
    *  session "" = semua nomor WA. */
@@ -575,6 +576,8 @@ export interface Api {
   InboxAccounts(): Promise<Account[]>;
   /** session "" = semua nomor Chat. */
   InboxChats(server: string, session: string): Promise<InboxChats>;
+  /** Hapus dari dashboard saja; WhatsApp di HP tidak berubah. */
+  DeleteChat(server: string, session: string, chat: string): Promise<void>;
   InboxMessages(server: string, session: string, chat: string): Promise<InboxRoom>;
 }
 

@@ -294,6 +294,8 @@ function mockRoom(session: string, chat: string): InboxMessage[] {
   inboxMsgs[k] = list;
   return list;
 }
+const deletedChats = new Set<string>();
+
 function mockChats(server: string, session: string): InboxChat[] {
   const inboxSessions = accounts.filter((a) => a.webhook === "on" && (!session || a.session === session)).map((a) => a.session);
   const out: InboxChat[] = [];
@@ -548,6 +550,11 @@ export const mockApi: Api = {
     return wait({ updated }, 400);
   },
   Candidates: async (f) => wait(leads.filter((l) => matchCandidate(l, f)), 250),
+  DeleteLeads: (ids) => {
+    const before = leads.length;
+    leads = leads.filter((l) => !ids.includes(l.id));
+    return wait({ deleted: before - leads.length });
+  },
   AssignLeads: async (input) => {
     if (!input.server !== !input.session) throw "server dan sesi nomor WA harus diisi bersamaan (atau dikosongkan bersamaan)";
     let updated = 0;
@@ -623,7 +630,11 @@ export const mockApi: Api = {
   InboxChats: (server, session) => {
     if (session && !accounts.some((a) => a.session === session && a.webhook === "on"))
       return Promise.reject("nomor ini tidak tampil di Chat: webhook sistem ini belum dipasang di nomor tersebut");
-    return wait({ chats: mockChats(server, session), warnings: [] }, 300);
+    return wait({ chats: mockChats(server, session).filter((c) => !deletedChats.has(c.session + "/" + c.chat_id)), warnings: [] }, 300);
+  },
+  DeleteChat: (_server, session, chat) => {
+    deletedChats.add(session + "/" + chat);
+    return wait(undefined);
   },
   InboxMessages: (_server, session, chat) => {
     const lead = leads.find((l) => l.phone + "@c.us" === chat) ?? null;

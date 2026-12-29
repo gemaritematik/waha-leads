@@ -106,6 +106,24 @@ func registerAutoSend(mux *http.ServeMux, a *app.App, adminOnly func(http.Handle
 
 	// Pindahkan banyak leads sekaligus ke satu nomor WA. server & session
 	// kosong melepaskan kepemilikannya.
+	mux.Handle("POST /api/leads/delete", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			LeadIDs []int64 `json:"lead_ids"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if len(in.LeadIDs) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "pilih leads yang akan dihapus"})
+			return
+		}
+		n, err := a.Store.DeleteLeads(r.Context(), in.LeadIDs)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]int{"deleted": n})
+	}))
 	mux.Handle("POST /api/leads/assign", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			LeadIDs []int64 `json:"lead_ids"`
