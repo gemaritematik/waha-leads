@@ -1,3 +1,5 @@
+import { HandlerSwitch } from "@/components/handler";
+import { LeadInsightView } from "@/components/lead-insight";
 import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, STATUSES, type Account, type Lead, type LeadDetail, type Status } from "@/lib/api";
@@ -8,6 +10,7 @@ import { addDays, formatDateTime, formatPhone, todayWIB } from "@/lib/utils";
 import { AttachmentView } from "./attachment";
 import { DELETE_LEADS_INFO, DeleteDialog } from "./delete-dialog";
 import { DraftBox } from "./draft-box";
+import { OptOutActions } from "./optout-actions";
 import { SendBox } from "./send-box";
 import { Button } from "./ui/button";
 import { Input, Label, NativeSelect, Textarea } from "./ui/input";
@@ -134,6 +137,15 @@ export function LeadPanel({
 
       {l && (
         <div className="flex-1 overflow-y-auto">
+          {detail.opt_out && (
+            <div className={"border-b border-line px-4 py-3 " + (detail.opt_out.review ? "bg-warn-soft" : "bg-danger-soft")}>
+              <p className="mb-2">
+                {detail.opt_out.review ? "Mungkin minta berhenti dihubungi. Kiriman otomatis ditahan." : "Minta berhenti (STOP). Tidak dikirimi pesan otomatis."}
+                {detail.opt_out.body && <span className="selectable text-ink-2"> “{detail.opt_out.body}”</span>}
+              </p>
+              <OptOutActions entry={detail.opt_out} onDone={() => setReload((n) => n + 1)} />
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3 border-b border-line px-4 py-3">
             <div>
               <Label htmlFor="status">Status</Label>
@@ -187,6 +199,12 @@ export function LeadPanel({
                 </datalist>
               </form>
             </div>
+            {l.wa_session && !inChat && (
+              <div className="col-span-2">
+                <Label>Percakapan dipegang</Label>
+                <HandlerSwitch key={`${l.wa_server}/${l.wa_session}/${l.id}`} info target={{ server: l.wa_server, session: l.wa_session, lead_id: l.id }} />
+              </div>
+            )}
             <div className="col-span-2">
               <Label htmlFor="wa">Dipegang nomor WA</Label>
               <NativeSelect
@@ -228,6 +246,8 @@ export function LeadPanel({
               )}
             </div>
           </div>
+
+          <InsightSection key={l.id} id={l.id} />
 
           <div className="border-b border-line px-4 py-3">
             <Label htmlFor="note">Catatan</Label>
@@ -328,5 +348,20 @@ export function LeadPanel({
         }}
       />
     </aside>
+  );
+}
+
+/** Skor dan analisis AI; dimuat saat dibuka. */
+function InsightSection({ id }: { id: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="border-b border-line px-4 py-3" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer font-medium">Skor dan analisis AI</summary>
+      {open && (
+        <div className="mt-3">
+          <LeadInsightView id={id} />
+        </div>
+      )}
+    </details>
   );
 }

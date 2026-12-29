@@ -105,10 +105,13 @@ func (a *App) groupMessages(ctx context.Context, acc Account, chatID string, lim
 	}
 	type sender struct{ name, phone string }
 	senders := map[string]*sender{}
-	out := make([]InboxMessage, 0, len(msgs))
+	out, quotes := make([]InboxMessage, 0, len(msgs)), map[string]*waha.ReplyTo{}
 	for i := len(msgs) - 1; i >= 0; i-- { // WAHA: terbaru dulu
 		m := msgs[i]
-		r := InboxMessage{ID: m.ID, FromMe: m.FromMe, Body: m.Body, TS: m.Timestamp, HasMedia: m.HasMedia}
+		r := InboxMessage{ID: m.ID, FromMe: m.FromMe, Body: m.Body, TS: m.Timestamp, HasMedia: m.HasMedia, MediaType: m.MediaType(), MediaName: m.MediaName()}
+		if m.ReplyTo != nil {
+			quotes[m.ID] = m.ReplyTo
+		}
 		if !m.FromMe {
 			id, pn, name := m.Sender()
 			r.SenderID = id
@@ -155,6 +158,12 @@ func (a *App) groupMessages(ctx context.Context, acc Account, chatID string, lim
 	for i := range out {
 		if s := senders[out[i].SenderID]; s != nil && !out[i].FromMe {
 			out[i].SenderName, out[i].SenderPhone = s.name, s.phone
+		}
+	}
+	addQuotes(out, quotes, acc.Phone)
+	for i := range out {
+		if q := out[i].Quote; q != nil && q.From == "contact" {
+			q.From = "" // di grup penulisnya bisa siapa saja
 		}
 	}
 	return out, nil

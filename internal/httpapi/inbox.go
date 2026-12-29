@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"strconv"
 
@@ -62,6 +64,34 @@ func registerInbox(mux *http.ServeMux, a *app.App, adminOnly func(http.HandlerFu
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}))
+	// Isi media satu pesan (gambar, video, suara, dokumen).
+	mux.Handle("GET /api/inbox/media", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("session") == "" || q.Get("chat") == "" || q.Get("id") == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session, chat, dan id wajib diisi"})
+			return
+		}
+		m, err := a.InboxMedia(r.Context(), q.Get("server"), q.Get("session"), q.Get("chat"), q.Get("id"))
+		if err != nil {
+			inboxErr(w, err)
+			return
+		}
+		defer m.Body.Close()
+		h := w.Header()
+		// Jenisnya ditentukan pengirim, jadi selalu sebagai lampiran.
+		ct := "application/octet-stream"
+		if t, params, err := mime.ParseMediaType(m.Mimetype); err == nil {
+			ct = mime.FormatMediaType(t, params)
+		}
+		h.Set("Content-Type", ct)
+		if m.Size >= 0 {
+			h.Set("Content-Length", strconv.FormatInt(m.Size, 10))
+		}
+		h.Set("Content-Disposition", "attachment")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "private, max-age=86400")
+		_, _ = io.Copy(w, m.Body)
 	}))
 	mux.Handle("GET /api/inbox/messages", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

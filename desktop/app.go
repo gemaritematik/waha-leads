@@ -177,6 +177,8 @@ type LeadDetail struct {
 	Messages []Message `json:"messages"`
 	// SyncError: alasan riwayat dari WAHA gagal ditarik ("" = berhasil).
 	SyncError string `json:"sync_error"`
+	// OptOut: permintaan berhenti dari kontak ini (nil = tidak ada).
+	OptOut any `json:"opt_out"`
 }
 
 type LeadPatch struct {
@@ -596,8 +598,14 @@ func (a *App) request(base, tok, method, path string, body, out any) error {
 		var e struct {
 			Error       string `json:"error"`
 			Unreachable bool   `json:"unreachable"`
+			// Auto balas: perubahan yang mengaktifkan pengiriman otomatis.
+			ConfirmRequired bool     `json:"confirm_required"`
+			Effects         []string `json:"effects"`
 		}
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+			if e.ConfirmRequired {
+				return errors.New("CONFIRM_AUTO:" + strings.Join(e.Effects, "\n"))
+			}
 			if e.Unreachable {
 				// Ditandai supaya tampilan bisa menawarkan "simpan tanpa tes".
 				return errors.New(ErrUnreachablePrefix + e.Error)

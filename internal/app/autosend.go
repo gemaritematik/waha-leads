@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log/slog"
-	"regexp"
 	"strings"
 	"time"
 
@@ -21,22 +20,8 @@ func (a *App) SetClock(now func() time.Time) { a.now = now }
 
 // ---- Template ----
 
-var (
-	multiSpace = regexp.MustCompile(`[ \t]{2,}`)
-	spaceComma = regexp.MustCompile(` +([,.!?])`)
-)
-
-// RenderTemplate mengisi {nama}, {kategori}, {alamat}, {nomor} dari data leads.
-// Isian kosong dihapus beserta spasi berlebihnya ("Halo Kak {nama}," → "Halo Kak,").
-func RenderTemplate(body string, l *store.Lead) string {
-	r := strings.NewReplacer("{nama}", l.Name, "{kategori}", l.Category, "{alamat}", l.Address, "{nomor}", l.Phone)
-	out := r.Replace(body)
-	lines := strings.Split(out, "\n")
-	for i, ln := range lines {
-		lines[i] = strings.TrimRight(spaceComma.ReplaceAllString(multiSpace.ReplaceAllString(ln, " "), "$1"), " ")
-	}
-	return strings.TrimSpace(strings.Join(lines, "\n"))
-}
+// RenderTemplate: lihat store.RenderTemplate.
+func RenderTemplate(body string, l *store.Lead) string { return store.RenderTemplate(body, l) }
 
 // ApplyDrafts mengisi pesan auto kirim di calon leads: dari template
 // (diisi per leads) atau teks yang sama. Mengembalikan jumlah leads yang diisi.
@@ -397,6 +382,8 @@ func (a *App) RunAutoSend(ctx context.Context) {
 					slog.Info("riwayat statistik lama dibuang", "baris", n, "simpan_hari", KeepEvents)
 				}
 			}
+			// Follow up dulu: kontaknya sudah kenal, dan jatah jedanya sama.
+			a.FollowUpSendTick(ctx)
 			a.AutoSendTick(ctx)
 		}
 	}
@@ -469,7 +456,7 @@ func (a *App) autoSendOne(ctx context.Context, n store.Account) bool {
 			return false
 		}
 		_ = a.Store.SetWACheck(ctx, l.Phone, "ok", a.now())
-		a.markAutoSend(prev.ConfirmCode)
+		a.markAutoSend(prev.ConfirmCode, store.SourceAutoSend)
 		msg, _, err := a.ConfirmSend(ctx, prev.ConfirmCode)
 		if err != nil && msg == nil {
 			ev.Message = "gagal kirim: " + err.Error()

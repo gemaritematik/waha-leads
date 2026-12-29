@@ -74,9 +74,12 @@ func main() {
 		}
 	}()
 
-	go a.RunAutoSend(ctx) // mati sendiri kalau auto kirim tidak dinyalakan
-	go a.RunRecap(ctx)    // rekap leads tiap jam ke grup; juga bawaannya mati
-	go connector.Run(ctx) // bersihkan data OAuth kedaluwarsa tiap jam
+	go a.RunAutoSend(ctx)  // mati sendiri kalau auto kirim tidak dinyalakan
+	go a.RunFollowUp(ctx)  // draft follow up oleh AI; bawaannya mati
+	go a.RunInsight(ctx)   // analisis balasan leads oleh AI; bawaannya mati
+	go a.RunAutoReply(ctx) // balasan AI untuk pesan masuk; bawaannya mati
+	go a.RunRecap(ctx)     // rekap leads tiap jam ke grup; juga bawaannya mati
+	go connector.Run(ctx)  // bersihkan data OAuth kedaluwarsa tiap jam
 	<-ctx.Done()
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

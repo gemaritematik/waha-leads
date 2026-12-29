@@ -13,9 +13,9 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 
 | Endpoint | Token | Tools |
 | --- | --- | --- |
-| `/mcp` | `MCP_TOKEN` | 20 tools harian |
-| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 20 tools harian + 8 tools admin |
-| `/mcp/chatgpt` | Login OAuth dengan akun admin | 20 tools harian + 6 tools kelola nomor + 1 khusus widget |
+| `/mcp` | `MCP_TOKEN` | 35 tools harian |
+| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 35 tools harian + 24 tools admin |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 35 tools harian + 6 tools kelola nomor + 14 tools AI + 1 tool template + 1 khusus widget |
 
 Harian:
 
@@ -35,7 +35,21 @@ Admin: `create_session` (buat nomor baru + QR), `get_qr`, `start_session`, `rest
 
 Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_numbers`, `list_files`, `upload_file`, `recap`, dan `recap_history` (dijelaskan di bawah).
 
-**Automation di MCP hanya-baca.** Lewat MCP hanya bisa melihat: `list_templates`, `render_template`, `autosend_status` (nomor pengirim, jeda, jam aktif, antrian, log), `stats` (ringkasan monitoring harian), dan `list_leads ada_pesan=true` (leads yang sudah dipasangi pesan). Mengubah template, memasang pesan ke leads, dan menyalakan/mematikan rotator hanya dari dashboard. `update_lead` tidak menerima `draft`, dan kolom `pesan`/`template` di `import_leads` lewat MCP diabaikan.
+**AI di MCP.** Semua endpoint: `list_ai_providers`, `check_ai_health` (mengetes tiap penyedia dengan modelnya), `list_ai_models`, `list_personas`, dan `followup_status`. Hanya di ChatGPT dan admin: `select_ai` (pilih penyedia dan model; dites dulu, dan tidak berubah kalau gagal) dan `save_persona` (mengganti persona lama perlu `confirm=true`). API key hanya diisi dari dashboard.
+
+**Auto balas di MCP.** Semua endpoint: `auto_reply_status` dan `auto_reply_history`. Hanya di ChatGPT dan admin: `configure_auto_reply`, `toggle_auto_reply`, `test_auto_reply` (simulasi, tidak mengirim), dan `pause_auto_reply`. Perubahan yang membuat pesan terkirim tanpa ditinjau memakai dua langkah: panggilan pertama hanya menampilkan akibatnya dan `confirm_code` (10 menit, sekali pakai, hanya untuk perubahan itu). Mematikan, menjeda, dan kembali ke draft langsung berlaku. Di nomor yang sudah otomatis, mengganti persona, memperluas audience, dan memperpanjang jam aktif juga perlu persetujuan.
+
+**Mencoba dan memperbaiki auto balas di MCP.** `configure_auto_reply` punya `test_mode` dan `test_phones` (juga di dashboard, bagian Mode testing): hanya nomor itu yang dibalas, walau bukan leads; STOP, jeda, dan semua batas tetap berlaku. `reset_test_context` membuat AI menganggap percakapan dengan satu nomor testing baru dimulai, tanpa menghapus riwayat, STOP, atau hitungan batas. `retry_auto_reply` mencoba lagi balasan yang gagal: panggilan pertama menunjukkan teks barunya, panggilan kedua dengan `confirm_code` mengirim teks itu persis, sekali. `auto_reply_history` menampilkan tahapan tiap balasan (`trace`).
+
+**Monitoring AI di MCP.** Semua endpoint, hanya baca: `system_status` (semua komponen sekaligus beserta masalah dan cara memperbaikinya), `webhook_status` (webhook dan pesan pelanggan terakhir per nomor), `queue_status` (isi antrean dan alasan tidak terkirim), `ai_usage_stats` (token, biaya, latency, error), dan `get_lead_ai_status` (kenapa AI tidak membalas satu orang). Tiap komponen punya `state`: `disabled`, `paused`, `error`, `enabled` (menyala tapi sedang tidak bekerja), `running` (berjalan, belum terbukti berhasil), atau `healthy`. API key, URL webhook, dan rahasia lain tidak pernah ditampilkan.
+
+**Persona yang sedang dipakai.** `save_persona` untuk persona yang dipakai mode kirim otomatis (auto balas atau auto follow up) juga butuh `confirm_code`, karena isi barunya langsung terkirim ke pelanggan.
+
+**Auto follow up di MCP.** Hanya di ChatGPT dan admin: `configure_followup`, `toggle_followup`, dan `test_followup` (simulasi, tidak mengirim). Selama mode otomatis menyala, tiap perubahan memakai `confirm_code` seperti auto balas, kecuali mematikan; begitu juga menyalakan saat masih ada draft yang sudah disetujui. `dry_run=true` di tool pengaturan auto balas dan auto follow up menampilkan sebelum dan sesudahnya tanpa mengubah apa pun. Menyetujui draft tetap di dashboard.
+
+**Intelijen leads di MCP.** Semua endpoint: `list_hot_leads` (skor dan alasannya, intent, saran), `get_lead_insight`, dan `ai_usage`. Hanya di ChatGPT dan admin: `analyze_lead`, `save_lead_memory`, dan `resolve_handover`. Hanya di admin: `audit_log`.
+
+**Automation di MCP hanya-baca.** Lewat MCP hanya bisa melihat: `list_templates`, `render_template`, `autosend_status` (nomor pengirim, jeda, jam aktif, antrian, log), `stats` (ringkasan monitoring harian), dan `list_leads ada_pesan=true` (leads yang sudah dipasangi pesan). Memasang pesan ke leads dan menyalakan/mematikan rotator hanya dari dashboard. Pengecualian: `save_template` (hanya di ChatGPT dan admin) membuat template, atau menggantinya dengan `confirm=true` setelah isi lamanya ditampilkan; tidak mengirim apa pun. `update_lead` tidak menerima `draft`, dan kolom `pesan`/`template` di `import_leads` lewat MCP diabaikan.
 
 **Connector claude.ai.** Connector claude.ai (Settings → Connectors) tidak bisa mengirim header `Authorization`, jadi tersedia URL dengan token di path: `/mcp/k/<MCP_TOKEN>` dan `/mcp/admin/k/<MCP_ADMIN_TOKEN>` (token salah = 404). URL lengkapnya ada di halaman Akses MCP. Perlakukan URL ini seperti password.
 
@@ -56,7 +70,7 @@ Yang terbuka: tools harian ditambah `create_session`, `get_session_qr`, `start_s
 **Label & pesan per leads dari CSV.** Impor CSV dari dashboard mengenali kolom `nama`, `nomor` (wajib), `label` (atau `kategori`: orang tua, siswa, ...), `alamat`, `sumber`, `pesan` (teks pesan auto kirim, boleh `{nama}` dst.), dan `template` (nama template tersimpan, dipakai kalau `pesan` kosong). Pesan disimpan di baris leads yang sama dan itulah yang dikirim rotator. Nomor yang sudah ada tidak ditimpa; hanya label dan pesan yang masih kosong yang diisi. Label bisa diubah di panel leads, difilter di tabel (`GET /api/leads?label=`, `"-"` = belum berlabel), dihitung per label (`GET /api/leads/labels`), dan dipakai untuk isi pesan massal. MCP: `list_leads` (`label`, `per_label`, `ada_pesan`), `update_lead` (`label`), `import_leads` (tanpa kolom `pesan`/`template`).
 
 **Template, auto kirim (rotator), cek nomor.**
-- *Template pesan* (menu Template pesan, MCP hanya baca: `list_templates`/`render_template`): isian `{nama}`, `{kategori}`, `{alamat}`, `{nomor}` diisi dari data leads; isian kosong dihapus rapi.
+- *Template pesan* (menu Template pesan, MCP: `list_templates`/`render_template`, dan `save_template` di ChatGPT dan admin): isian `{nama}`, `{kategori}`, `{alamat}`, `{nomor}` diisi dari data leads; isian kosong dihapus rapi.
 - *Pesan auto kirim per leads*: hanya calon leads (status `belum_dichat`, belum pernah dikirimi). Diisi per leads di panel leads, massal di menu Auto kirim, atau kolom CSV saat impor dari dashboard. Tabel leads bisa disaring ke yang **belum punya pesan** (dropdown "Semua pesan / Sudah ada pesan / Belum ada pesan", juga `GET /api/leads?has_draft=true|false` dan MCP `list_leads` dengan `ada_pesan`), supaya kelihatan mana yang masih perlu dipasangi template.
 - *Tindakan massal dari tabel leads*: centang baris di tabel Leads (ada "pilih semua" di kepala kolom, mengikuti filter yang sedang aktif), lalu pilih tindakan di bilah yang muncul. **Isi pesan dari template** menampilkan contoh hasil untuk leads pertama dan berapa yang akan dilewati; hanya calon leads yang terisi. **Pindahkan ke nomor** menetapkan nomor pemegang untuk banyak leads sekaligus, atau melepaskannya supaya rotator bebas memilih (`POST /api/leads/assign` dengan `lead_ids` dan `server`/`session`; keduanya kosong = lepas). Leads yang sudah ada percakapannya tidak ikut dipindah, karena di situ nomor pemegang adalah catatan siapa yang benar-benar mengirim, bukan pilihan.
 - *Isi pesan massal* (kartu "Isi pesan ke calon leads" di menu Auto kirim): pilih template, lalu saring calon leads per nomor pemegang, kategori (label), dan status cek nomor WA (valid / tidak valid / belum dicek), dengan pilihan jangan menimpa leads yang sudah punya pesan. Jumlah yang cocok ditampilkan sebelum diisi. Bisa langsung **Isi pesan ke semua**, atau **Pilih sendiri…** untuk meninjau daftarnya dan mencentang satu per satu (ada "Pilih semua"). Daftar calon: `GET /api/leads/candidates?server=&session=&label=&wa_check=&only_empty=`; pengisiannya `POST /api/leads/drafts` dengan filter yang sama plus `lead_ids` opsional untuk membatasi ke yang dipilih.
@@ -77,9 +91,77 @@ Status leads: `belum_dichat`, `sudah_dichat`, `membalas`, `minat`, `tidak_minat`
 
 Di dashboard, halaman Chat: tombol lampiran, tarik-lepas, atau tempel. JPG, PNG, atau PDF, maksimal 16 MB, satu file per pesan. Ada pratinjau sebelum terkirim, dan jeda kontak baru berlaku sama seperti teks. File yang terkirim disimpan di `media/` di sebelah database (ikut dibackup bersama folder `data/`) dan tidak dihapus otomatis. Auto kirim belum bisa mengirim file.
 
+**Media di chat.** Gambar dan stiker tampil langsung dan bisa diperbesar; video dan pesan suara diputar saat diklik; dokumen diunduh. Isinya diambil WAHA dari WhatsApp saat dibuka dan tidak disimpan di sistem ini, jadi media lama yang sudah dihapus WhatsApp hanya bisa dilihat di HP. Maksimal 100 MB. API: `GET /api/inbox/media?server=&session=&chat=&id=`.
+
 **Hapus chat dan leads.** Ikon tempat sampah di kepala ruang chat menghapus chat dari dashboard: riwayat tercatatnya dihapus dan chat muncul lagi hanya kalau ada pesan baru. Chat di WhatsApp tidak dihapus, karena engine NOWEB di WAHA tidak mendukungnya, jadi MCP `list_chats`/`read_chat` masih bisa membacanya. Leads dihapus dari panel leads, atau massal dengan mencentang tabel Leads; catatan dan riwayat chat tercatatnya ikut terhapus permanen. Kontak yang pernah membalas STOP tetap diingat: kalau nomornya diimpor lagi, ia tidak masuk antrian auto kirim. API: `DELETE /api/inbox/chats?server=&session=&chat=` dan `POST /api/leads/delete` `{"lead_ids"}`.
 
 **File siap kirim.** Menu *File siap kirim* menyimpan file yang sering dipakai (brosur, price list). Pilih dari Chat lewat tombol *File tersimpan*, atau lewat MCP: `list_files`, lalu `send_message` dengan `file_id` (`text` jadi caption), pratinjau dulu dan kirim dengan `confirm_code`. Lewat MCP juga bisa menambah file dengan `upload_file` (`label`, lalu `url` atau `data_base64`): server mengunduh dari link `https` publik, termasuk link Google Drive yang aksesnya "siapa saja yang memiliki link". Alamat internal ditolak. `upload_file` juga menerima `data_base64` (base64 polos atau data URI, misalnya keluaran perintah `base64 gambar.png`) sebagai pengganti `url`; file yang rusak atau terpotong ditolak. Base64 diketik ke dalam pemanggilan tool oleh klien MCP, jadi praktis untuk skrip atau otomasi dan file kecil; gambar yang hanya dilampirkan di chat Claude tidak otomatis menjadi base64. Menghapus file hanya dari dashboard.
+
+## Kontak STOP
+
+- **Jelas minta berhenti** (seluruh pesannya, misalnya `STOP`, `stop ya kak`, `jangan hubungi saya lagi`, `hapus nomor saya`): nomornya tidak dikirimi auto kirim, auto follow up, atau auto balas lagi, juga setelah chat atau leads-nya dihapus.
+- **Belum pasti** (kata-katanya mirip, tapi ada isi lain, misalnya `gak usah kirim brosur lagi, saya mau daftar`): kiriman otomatis ditahan dan kontaknya masuk **Perlu diputuskan** di menu *Kontak STOP*. Kalau auto balas menyala, pesannya juga masuk *Perlu dijawab CS*. Leads-nya tetap ikut rekap.
+- **Batalkan** dari menu itu atau dari panel leads. Pesan lama tidak dihitung lagi; STOP yang baru tetap berlaku. Tercatat di audit log.
+- Saat pertama kali dibuka, nomor yang diblokir versi lama dinilai ulang dari pesannya. Yang belum pasti pindah ke *Perlu diputuskan*, bukan langsung dibuka.
+
+API (admin): `GET /api/opt-outs`, `POST /api/opt-outs/{phone}/allow` dan `/confirm`.
+
+## Intelijen leads
+
+AI membaca maksud balasan leads, dan sistem menghitung skor 0-100 beserta alasannya. **Bawaannya mati**; nyalakan di menu *Intelijen leads*, atau analisis satu leads dari panelnya. Rancangan, daftar intent, poin skor, dan tahap berikutnya: [docs/ai-sales-engine.md](docs/ai-sales-engine.md).
+
+- Skor dihitung dengan aturan tetap; AI hanya membaca maksudnya. Jumlah poin alasan selalu sama dengan skornya.
+- Analisis tidak mengirim pesan dan tidak mengubah status leads. Satu-satunya tindakan otomatis: kontak yang jelas minta tidak dihubungi lagi dicatat STOP sampai dibatalkan di menu *Kontak STOP*. Kalau AI tidak yakin, leads itu masuk daftar **Perlu ditangani**.
+- Ingatan tentang kontak (ringkasan dan fakta) diperbarui tiap analisis, bisa diedit, dan dipakai saat menulis follow up.
+- Orang yang chat duluan tanpa pernah diimpor dilewati, karena bisa jadi chat pribadi.
+- Menu *Biaya AI & audit*: token, biaya, waktu, dan error tiap model, serta siapa mengubah apa. Biaya baru terhitung setelah harga token diisi di *Penyedia AI*. Catatan disimpan satu tahun; isi pesan dan API key tidak dicatat.
+
+## Auto balas dengan AI
+
+AI menjawab pesan pelanggan yang baru masuk lewat webhook, terpisah dari auto follow up. **Bawaannya mati**, secara umum dan per nomor.
+
+1. Siapkan *Penyedia AI* dan *Persona*. Tulis harga, jadwal, dan alamat di kolom fakta: hanya itu yang boleh disebut AI.
+2. Di menu *Auto balas*, tekan **Atur** di nomornya: pilih persona, mode, siapa yang dibalas, jeda, dan jam aktif. Tiap nomor punya pengaturannya sendiri.
+3. Nyalakan nomornya, lalu nyalakan auto balas.
+
+**Siapa yang memegang.** Halaman Chat (daftar dan kepala ruang chat) dan Leads (kolom *Dipegang* dan panel) menunjukkan **AI**, **CS**, atau **Perlu CS** (AI meminta CS menjawab pesan terakhirnya). Pilih AI atau CS untuk memindahkannya; di Leads bisa banyak sekaligus lewat **Serahkan ke AI** dan **Pegang CS**. CS memegang sampai diserahkan lagi, dan AI mulai menjawab dari pesan pelanggan berikutnya. Kalau auto balas mati, kontaknya STOP, atau bukan yang dibalas nomor itu, pemegangnya selalu CS.
+
+| Pengaturan | Bawaan | Arti |
+| --- | --- | --- |
+| Mode | Tinjau dulu | *Kirim otomatis* harus disetujui di dialog (HTTP: `confirm_auto: true`, tanpa itu dijawab 409) |
+| Yang dibalas | Hanya leads | Leads impor, atau berstatus Minat/Closing. *Semua orang* ikut mengirim chat pribadi di nomor itu ke penyedia AI |
+| Jeda / paling lama menunggu | 20 / 90 detik | Pesan beruntun digabung jadi satu balasan; tiap pesan mengulang jeda sampai batas tunggunya |
+| Jam aktif | Sepanjang hari | Di luar jam ini pesannya masuk daftar *Perlu dijawab CS* |
+| Diam setelah CS membalas | 12 jam | Berlaku untuk pesan yang ditulis orang dari HP, dashboard, atau MCP. Isi template tersimpan, auto kirim, dan auto follow up tidak dihitung, jadi leads yang membalasnya tetap dijawab. Kalau pengirimnya tidak diketahui, balasan berikutnya ditinjau dulu |
+| Batas per kontak | 10 per jam, 30 per hari | Lewat dari ini dianggap bot: dijeda dan diserahkan ke CS |
+| Batas permintaan AI | 300 per hari | Untuk semua nomor |
+
+- **Tidak dibalas:** grup, status, saluran, pesan lebih lama dari 5 menit (riwayat setelah scan QR), balasan otomatis bot lain, nomor kita sendiri, dan kontak yang minta berhenti.
+- **Diserahkan ke CS, tidak dikirim:** AI gagal, tidak tahu jawabannya, diminta bicara dengan orang, hanya ada lampiran, atau tulisannya memuat angka atau link yang tidak ada di fakta. Alasannya tampil di *Perlu dijawab CS* dan hilang sendiri setelah CS membalas.
+- **Mode testing:** hanya nomor yang didaftarkan yang dibalas, untuk mencoba tanpa menyentuh pelanggan lain.
+- **Coba lagi:** balasan yang gagal atau dilewati bisa ditulis ulang AI, ditunjukkan, lalu dikirim setelah disetujui. Paling lama 12 jam sejak pesannya, dan hanya kalau belum ada pesan yang lebih baru.
+- **Mengutip:** balasannya tampil di WhatsApp sebagai balasan atas pesan pelanggan (yang terakhir, kalau beberapa pesan dijawab sekaligus). Kalau WAHA tidak mengenali pesannya lagi, balasannya tetap dikirim tanpa kutipan. Kutipan juga tampil di halaman Chat.
+- **Tidak dobel:** satu rombongan pesan dijawab sekali walau webhook-nya berulang atau server mulai ulang. Kiriman yang hasilnya tidak pasti tidak diulang.
+- Semua syarat dicek lagi tepat sebelum kirim. Draft kedaluwarsa setelah 12 jam.
+- Riwayat mencatat pesan, balasan, token, biaya, latency, dan error. Kotak **Coba** menunjukkan hasilnya tanpa mengirim apa pun.
+- Di halaman Chat, tombol robot di kepala ruang chat menjeda atau melanjutkan auto balas untuk kontak itu.
+
+## Auto follow up dengan AI
+
+AI menulis pesan lanjutan untuk leads yang belum membalas pesan terakhir kita. **Bawaannya mati.** Urutan menyiapkannya di dashboard:
+
+1. **Penyedia AI**: tambah penyedia (Gemini, OpenAI, Claude, OpenRouter, DeepSeek, atau Custom berformat OpenAI), isi API key, lalu pilih model. Yang bertanda **Utama** dipakai menulis. API key disimpan terenkripsi; alamat harus https publik.
+2. **Persona**: gaya bicara dan fakta yang boleh disebut. Bisa dicoba tanpa mengirim apa pun.
+3. **Auto follow up**: pilih persona, mode, leads, dan hari, lalu nyalakan.
+
+- **Siapa**: leads yang pesan terakhirnya dari kita, berstatus `sudah_dichat` atau `membalas` ("belum balas") dan/atau `minat`. Tidak ikut: orang yang chat duluan tanpa pernah diimpor (bisa jadi chat pribadi; ikut kalau ditandai `minat` atau pilihannya dicentang), leads di nomor yang mati atau tanpa webhook (balasannya tidak tercatat), yang pernah STOP, obrolan yang lebih lama dari 30 hari, nomor yang tidak terdaftar di WhatsApp, dan leads yang jadwal follow up-nya diisi manual ke tanggal mendatang.
+- **Kapan**: hari ke-2, 4, dan 7 sejak pesan terakhir kita (bisa diubah, maks 5 kali), hanya di jam aktif WIB. Seri berhenti saat kontak membalas. Draft yang dibuang tidak ditulis ulang sampai ada pesan baru dari kita.
+- **Mode**: *Tinjau dulu* (bawaan) menunggu persetujuan tiap draft. *Kirim otomatis* langsung mengantre, kecuali draft yang memuat angka, link (juga tanpa `https://`, misalnya `bit.ly/promo`), atau isian kosong di luar daftar fakta. Kalau dipindah ke *Tinjau dulu*, draft yang disetujui otomatis dan belum terkirim kembali menunggu ditinjau; yang disetujui admin tetap dikirim.
+- **Kirim**: riwayat chat dibaca ulang dari WAHA tepat sebelum kirim; kalau kontak sudah membalas atau pesan terakhir kita sudah lebih dari 30 hari, draft dibuang, juga yang sudah disetujui. Kalau riwayat tidak bisa dibaca (sesi mati, penyimpanan chat mati), tidak dikirim. Jeda per nomor dihitung bersama Auto kirim, dan follow up didahulukan.
+- **Data yang dikirim ke penyedia**: persona, nama dan label leads, serta 20 pesan terakhir. Nomor telepon tidak dikirim, kecuali tertulis di dalam chat.
+- **Batas**: `100` draft per hari (bisa diubah). Kalau penyedia gagal, penulisan dicoba lagi 10 menit kemudian dan alasannya tampil di dashboard.
+
+API (admin): `/api/ai/providers`, `/api/ai/models`, `/api/personas`, `/api/persona-preview`, `/api/followup`, `/api/followup/drafts/{id}/approve` dan `/discard`.
 
 ## Rekap leads otomatis ke grup
 

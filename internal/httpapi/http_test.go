@@ -38,6 +38,10 @@ type fakeWAHA struct {
 	// Kiriman file (sendImage/sendFile); failMedia membuat WAHA menolak.
 	media     []map[string]any
 	failMedia bool
+	// noweb: sendText dijawab seperti NOWEB asli ("key", bukan "id"), dan pesannya masuk riwayat.
+	noweb bool
+	// noQuote: kiriman yang mengutip ditolak sebelum dikirim.
+	noQuote bool
 	// Sesi yang dilaporkan mati, dan sesi yang pengirimannya ditolak WAHA.
 	down    map[string]bool
 	refused map[string]bool
@@ -50,7 +54,20 @@ type fakeWAHA struct {
 	needStore bool // chat ditolak sampai store NOWEB sesi itu aktif
 	// overview: isi chats/overview, terbaru dulu (nil = daftar bawaan).
 	overview []map[string]any
-	lidAsks  map[string]int // berapa kali tiap @lid ditanyakan
+	lidAsks  map[string]int    // berapa kali tiap @lid ditanyakan
+	lidPN    map[string]string // nomor tambahan di balik @lid
+	// onCall dijalankan saat riwayat chat dibaca ("messages") dan saat pesan
+	// dikirim ("sendText"), untuk meniru perubahan di tengah putaran.
+	onCall func(what string)
+}
+
+func (f *fakeWAHA) called(what string) {
+	f.mu.Lock()
+	fn := f.onCall
+	f.mu.Unlock()
+	if fn != nil {
+		fn(what)
+	}
 }
 
 func (f *fakeWAHA) handler(t *testing.T) http.Handler {
@@ -105,6 +122,7 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		json.NewEncoder(w).Encode(map[string]any{"numberExists": p != "6289999999999", "chatId": p + "@c.us"})
 	})
 	mux.HandleFunc("GET /api/{session}/chats/{chat}/messages", func(w http.ResponseWriter, r *http.Request) {
+		f.called("messages")
 		f.mu.Lock()
 		replied := f.inbox[r.PathValue("chat")]
 		f.mu.Unlock()
@@ -147,8 +165,8 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 			f.lidAsks = map[string]int{}
 		}
 		f.lidAsks[r.PathValue("lid")]++
+		pn := f.lidPN[r.PathValue("lid")]
 		f.mu.Unlock()
-		pn := ""
 		if r.PathValue("lid") == "99887766@lid" {
 			pn = "6282222222222@c.us"
 		}
@@ -157,6 +175,7 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 	mux.HandleFunc("POST /api/sendText", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
+		f.called("sendText")
 		f.mu.Lock()
 		name, _ := body["session"].(string)
 		chat, _ := body["chatId"].(string)
@@ -165,13 +184,30 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 			http.Error(w, `{"message":"bukan anggota grup"}`, 500)
 			return
 		}
+		if f.noQuote && body["reply_to"] != nil {
+			f.mu.Unlock()
+			http.Error(w, `{"message":"Message id be in format false_11111111111@c.us_AAAA"}`, 500)
+			return
+		}
 		f.sent = append(f.sent, body)
-		drop := f.dropReply
+		drop, id := f.dropReply, fmt.Sprintf("sent-%d", len(f.sent))
+		noweb := f.noweb
+		if noweb {
+			if f.history == nil {
+				f.history = map[string][]map[string]any{}
+			}
+			f.history[chat] = append([]map[string]any{{"id": "true_" + chat + "_" + id, "timestamp": time.Now().Unix(), "to": chat, "fromMe": true, "body": body["text"]}}, f.history[chat]...)
+		}
 		f.mu.Unlock()
 		if drop {
 			panic(http.ErrAbortHandler)
 		}
-		json.NewEncoder(w).Encode(map[string]any{"id": "sent-1", "fromMe": true})
+		if noweb {
+			json.NewEncoder(w).Encode(map[string]any{"key": map[string]any{"id": id, "fromMe": true, "remoteJid": strings.Replace(chat, "@c.us", "@s.whatsapp.net", 1)},
+				"message": map[string]any{"extendedTextMessage": map[string]any{"text": body["text"]}}, "messageTimestamp": fmt.Sprint(time.Now().Unix())})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"id": id, "fromMe": true})
 	})
 	media := func(kind string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -606,11 +642,11 @@ func TestToolCount(t *testing.T) {
 	count := func(admin bool) int {
 		return len(mcptools.NewServer(e.app, admin).ListTools())
 	}
-	if d, a := count(false), count(true); d != 20 || a != 28 {
-		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 20 dan 28", d, a)
+	if d, a := count(false), count(true); d != 35 || a != 59 {
+		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 35 dan 59", d, a)
 	}
-	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 27 {
-		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 27", n)
+	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 57 {
+		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 57", n)
 	}
 }
 
@@ -1253,7 +1289,7 @@ func TestTemplateAutoSendAndCheck(t *testing.T) {
 	}
 
 	// MCP: automation hanya-baca. Tool pengubah tidak ada, termasuk di admin.
-	for _, tool := range []string{"set_autosend", "set_lead_draft", "save_template"} {
+	for _, tool := range []string{"set_autosend", "set_lead_draft"} {
 		for _, ep := range [][2]string{{"/mcp", "token-harian"}, {"/mcp/admin", "token-admin"}} {
 			if _, r := e.callTool(t, ep[0], ep[1], tool, map[string]any{"confirm": true}); r["error"] == nil {
 				t.Fatalf("%s tidak boleh ada di %s", tool, ep[0])
@@ -1517,10 +1553,10 @@ func TestMCPConnectorURL(t *testing.T) {
 		return resp.StatusCode, string(b)
 	}
 	count := func(body string) int { return strings.Count(body, `"inputSchema"`) }
-	if code, body := post("/mcp/k/token-harian"); code != 200 || count(body) != 20 {
+	if code, body := post("/mcp/k/token-harian"); code != 200 || count(body) != 35 {
 		t.Fatalf("harian lewat URL: %d, %d tools", code, count(body))
 	}
-	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 28 {
+	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 59 {
 		t.Fatalf("admin lewat URL: %d, %d tools", code, count(body))
 	}
 	for _, p := range []string{"/mcp/admin/k/token-harian", "/mcp/k/salah", "/mcp/admin/k/", "/mcp/k/"} {

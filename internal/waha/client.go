@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"time"
 )
@@ -36,7 +37,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("WAHA membalas %d: %s", e.Status, e.Body)
+	return fmt.Sprintf("WAHA membalas %d: %s", e.Status, e.Body[:min(len(e.Body), 500)])
 }
 
 // MaybeSent: err dari pengiriman tidak memastikan pesannya gagal; WAHA mungkin
@@ -55,6 +56,26 @@ func MaybeSent(err error) bool {
 	var opErr *net.OpError
 	return !(errors.As(err, &opErr) && opErr.Op == "dial")
 }
+
+// QuoteRejected: WAHA menolak karena pesan yang dikutip, jadi pasti belum
+// terkirim dan boleh dicoba lagi tanpa kutipan.
+func QuoteRejected(err error) bool {
+	var apiErr *APIError
+	if MaybeSent(err) || !errors.As(err, &apiErr) {
+		return false
+	}
+	// Error WAHA memuat ulang isi permintaan kita, termasuk reply_to dan teksnya.
+	// Itu bukan alasannya; tanpa dibuang, error apa pun akan cocok.
+	var body map[string]any
+	if json.Unmarshal([]byte(apiErr.Body), &body) != nil {
+		return false
+	}
+	delete(body, "request")
+	why, _ := json.Marshal(body)
+	return quoteErr.Match(why)
+}
+
+var quoteErr = regexp.MustCompile(`(?i)\breply_?to\b|message id (?:must )?be in format`)
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
 	u := c.BaseURL + path
@@ -87,11 +108,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		msg := string(raw)
-		if len(msg) > 500 {
-			msg = msg[:500]
-		}
-		return &APIError{Status: resp.StatusCode, Body: msg}
+		return &APIError{Status: resp.StatusCode, Body: string(raw[:min(len(raw), 64<<10)])}
 	}
 	if out == nil || len(raw) == 0 {
 		return nil
@@ -208,6 +225,46 @@ type Message struct {
 	FromMe    bool   `json:"fromMe"`
 	Body      string `json:"body"`
 	HasMedia  bool   `json:"hasMedia"`
+	// Source: "app" (dikirim dari HP atau WhatsApp Web) atau "api". Hanya berarti
+	// di webhook pesan keluar; di riwayat WAHA mengisinya "app" untuk semua pesan.
+	Source string `json:"source"`
+	// Media: jenis dan nama medianya; URL-nya kosong kalau belum diunduh.
+	Media *MediaInfo `json:"media"`
+	// ReplyTo: pesan yang dikutip pesan ini.
+	ReplyTo *ReplyTo `json:"replyTo"`
+}
+
+// ReplyTo: kutipan. ID di NOWEB hanya bagian uniknya, tanpa chatId.
+type ReplyTo struct {
+	ID, Participant, Body string
+	HasMedia              bool
+}
+
+// UnmarshalJSON tidak pernah gagal: bentuk kutipan yang tidak dikenal tidak
+// boleh membuat pesannya ikut tidak terbaca.
+func (r *ReplyTo) UnmarshalJSON(b []byte) error {
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(b, &m)
+	for k, dst := range map[string]any{"id": &r.ID, "participant": &r.Participant, "body": &r.Body, "hasMedia": &r.HasMedia} {
+		_ = json.Unmarshal(m[k], dst)
+	}
+	return nil
+}
+
+// MediaType: jenis media ("image/jpeg"), kosong kalau tidak ada atau tidak diketahui.
+func (m Message) MediaType() string {
+	if m.Media == nil {
+		return ""
+	}
+	return m.Media.Mimetype
+}
+
+// MediaName: nama file asli dokumen, kosong kalau tidak ada.
+func (m Message) MediaName() string {
+	if m.Media == nil {
+		return ""
+	}
+	return m.Media.Filename
 }
 
 // ChatID mengembalikan chat lawan bicara dari sebuah pesan.
@@ -264,10 +321,30 @@ func (c *Client) messages(ctx context.Context, session, chatID string, limit int
 
 // POST /api/sendText
 func (c *Client) SendText(ctx context.Context, session, chatID, text string) (*Message, error) {
-	var out Message
-	err := c.do(ctx, http.MethodPost, "/api/sendText", nil,
-		map[string]any{"session": session, "chatId": chatID, "text": text}, &out)
-	return &out, err
+	return c.SendReply(ctx, session, chatID, text, "")
+}
+
+// SendReply mengirim teks sebagai balasan yang mengutip pesan replyTo (ID dari
+// WAHA; kosong = tanpa kutipan). Pesan yang tidak dikenal WAHA dikirim tanpa kutipan.
+func (c *Client) SendReply(ctx context.Context, session, chatID, text, replyTo string) (*Message, error) {
+	body := map[string]any{"session": session, "chatId": chatID, "text": text}
+	if replyTo != "" {
+		body["reply_to"] = replyTo
+	}
+	var raw json.RawMessage
+	if err := c.do(ctx, http.MethodPost, "/api/sendText", nil, body, &raw); err != nil {
+		return &Message{}, err
+	}
+	m := parseSent(raw, chatID)
+	if m.ID == "" {
+		// Tanpa ID sama sekali masih berarti diterima; ID yang bentuknya tidak
+		// dikenal berarti hasilnya tidak pasti (lihat MaybeSent).
+		if err := json.Unmarshal(raw, &Message{}); len(raw) > 0 && err != nil {
+			return &Message{}, fmt.Errorf("respons WAHA tidak terbaca: %w", err)
+		}
+	}
+	m.Body, m.HasMedia = text, false
+	return &m, nil
 }
 
 type NumberExists struct {

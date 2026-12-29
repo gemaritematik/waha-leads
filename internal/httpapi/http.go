@@ -96,6 +96,7 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 			return
 		}
 		if !validAdminLogin(a.Cfg, in.Username, in.Password) {
+			a.Audit(r.Context(), "dashboard", "login", "", false, "username atau password salah")
 			time.Sleep(time.Second) // perlambat tebak-tebakan password
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "username atau password salah"})
 			return
@@ -105,11 +106,12 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "gagal membuat sesi"})
 			return
 		}
+		a.Audit(r.Context(), "dashboard", "login", "", true, "")
 		writeJSON(w, http.StatusOK, map[string]any{"token": tok, "expires_at": exp.Format(time.RFC3339)})
 	})
 
 	adminOnly := func(h http.HandlerFunc) http.Handler {
-		return requireBearer(func(r *http.Request, tok string) bool { return a.Store.ValidAdminSession(r.Context(), tok) }, h)
+		return requireBearer(func(r *http.Request, tok string) bool { return a.Store.ValidAdminSession(r.Context(), tok) }, audited(a, h))
 	}
 	registerAutoSend(mux, a, adminOnly)
 	registerStats(mux, a, adminOnly)
@@ -117,6 +119,9 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 	registerInbox(mux, a, adminOnly)
 	registerFiles(mux, a, adminOnly)
 	registerQuickReplies(mux, a, adminOnly)
+	registerFollowUp(mux, a, adminOnly)
+	registerInsight(mux, a, adminOnly)
+	registerAutoReply(mux, a, adminOnly)
 	for _, m := range connector {
 		registerChatGPT(mux, m, adminOnly)
 	}
@@ -188,7 +193,12 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 			writeErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"lead": l, "messages": msgs, "sync_error": syncErr})
+		stop, err := a.Store.OptOutOf(r.Context(), l.Phone)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"lead": l, "messages": msgs, "sync_error": syncErr, "opt_out": stop})
 	}))
 	mux.Handle("PATCH /api/leads/{id}", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

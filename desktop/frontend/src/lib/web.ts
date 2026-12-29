@@ -1,6 +1,7 @@
 // Implementasi Api untuk dashboard web yang disajikan backend di /dashboard.
 // Memanggil /api/... di origin yang sama (tanpa CORS). Token login disimpan di
-// sessionStorage: hilang saat tab ditutup, tetap ada saat halaman di-refresh.
+// localStorage supaya berlaku di semua tab: link percakapan (#chat/<id>) yang
+// dibuka di tab baru tidak meminta login lagi. Masa berlakunya diatur server.
 
 import type { Api, ImportResult } from "./api";
 
@@ -9,16 +10,39 @@ const USER_KEY = "waha-leads.username";
 // Sama dengan konstanta di api.ts; ditulis ulang supaya tidak ada impor melingkar.
 const SESSION_EXPIRED = "SESSION_EXPIRED";
 const UNREACHABLE = "UNREACHABLE:";
+const CONFIRM_AUTO = "CONFIRM_AUTO:";
 
-export const hasWebSession = () => !!sessionStorage.getItem(TOKEN_KEY);
+// Rilis lama menyimpan token per tab: pindahkan supaya yang sedang masuk tidak
+// perlu login ulang.
+const perTab = sessionStorage.getItem(TOKEN_KEY);
+if (perTab) {
+  if (!localStorage.getItem(TOKEN_KEY)) localStorage.setItem(TOKEN_KEY, perTab);
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+
+export const hasWebSession = () => !!localStorage.getItem(TOKEN_KEY);
+
+/** Panggil fn saat tab lain masuk atau keluar. Mengembalikan fungsi untuk berhenti. */
+export function onWebSession(fn: (authed: boolean) => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === TOKEN_KEY || e.key === null) fn(hasWebSession());
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
+/** Buang token yang ditolak server, kecuali tab lain sudah login ulang. */
+function dropToken(tok: string) {
+  if (localStorage.getItem(TOKEN_KEY) === tok) localStorage.removeItem(TOKEN_KEY);
+}
 
 async function request<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
   const headers: Record<string, string> = {};
   // FormData: browser sendiri yang mengisi Content-Type beserta boundary-nya.
   const form = body instanceof FormData;
   if (body !== undefined && !form) headers["Content-Type"] = "application/json";
+  const tok = auth ? localStorage.getItem(TOKEN_KEY) : null;
   if (auth) {
-    const tok = sessionStorage.getItem(TOKEN_KEY);
     if (!tok) throw SESSION_EXPIRED;
     headers.Authorization = `Bearer ${tok}`;
   }
@@ -30,12 +54,13 @@ async function request<T>(method: string, path: string, body?: unknown, auth = t
   }
   const raw = await resp.text();
   if (resp.status === 401) {
-    if (auth) sessionStorage.removeItem(TOKEN_KEY);
+    if (tok) dropToken(tok);
     throw SESSION_EXPIRED;
   }
   if (!resp.ok) {
     try {
-      const e = JSON.parse(raw) as { error?: string; unreachable?: boolean };
+      const e = JSON.parse(raw) as { error?: string; unreachable?: boolean; confirm_required?: boolean; effects?: string[] };
+      if (e.confirm_required) throw CONFIRM_AUTO + (e.effects ?? []).join("\n");
       if (e.error) throw e.unreachable ? UNREACHABLE + e.error : e.error;
     } catch (thrown) {
       if (typeof thrown === "string") throw thrown;
@@ -65,10 +90,13 @@ function fileURL(id: string): Promise<string> {
   let p = blobs.get(id);
   if (!p) {
     p = (async () => {
-      const tok = sessionStorage.getItem(TOKEN_KEY);
+      const tok = localStorage.getItem(TOKEN_KEY);
       if (!tok) throw SESSION_EXPIRED;
       const resp = await fetch(`/api/files/${enc(id)}`, { headers: { Authorization: `Bearer ${tok}` } });
-      if (resp.status === 401) throw SESSION_EXPIRED;
+      if (resp.status === 401) {
+        dropToken(tok);
+        throw SESSION_EXPIRED;
+      }
       if (!resp.ok) throw resp.status === 404 ? "File sudah tidak ada di server." : `Server membalas ${resp.status}`;
       return URL.createObjectURL(await resp.blob());
     })();
@@ -76,6 +104,28 @@ function fileURL(id: string): Promise<string> {
     p.catch(() => blobs.delete(id));
   }
   return p;
+}
+
+/** Isi media satu pesan. Tidak disimpan di sini; browser menyimpannya di cache HTTP. */
+async function mediaURL(path: string): Promise<{ url: string; type: string }> {
+  const tok = localStorage.getItem(TOKEN_KEY);
+  if (!tok) throw SESSION_EXPIRED;
+  let resp: Response;
+  try {
+    resp = await fetch(path, { headers: { Authorization: `Bearer ${tok}` } });
+  } catch {
+    throw "Server tidak bisa dihubungi. Cek koneksi internet.";
+  }
+  if (resp.status === 401) {
+    dropToken(tok);
+    throw SESSION_EXPIRED;
+  }
+  if (!resp.ok) {
+    const e = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw e.error || `Server membalas ${resp.status}`;
+  }
+  const blob = await resp.blob();
+  return { url: URL.createObjectURL(blob), type: blob.type };
 }
 
 export const webApi: Api = {
@@ -90,7 +140,7 @@ export const webApi: Api = {
         { username, password },
         false,
       );
-      sessionStorage.setItem(TOKEN_KEY, out.token);
+      localStorage.setItem(TOKEN_KEY, out.token);
       localStorage.setItem(USER_KEY, username);
       return { expiresAt: out.expires_at };
     } catch (e) {
@@ -104,7 +154,7 @@ export const webApi: Api = {
     } catch {
       /* sesi mungkin sudah habis; tetap keluar */
     }
-    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
   },
   Accounts: () => request("GET", "/api/accounts"),
   Leads(status, q, server, session, waCheck, label, hasDraft) {
@@ -156,6 +206,43 @@ export const webApi: Api = {
   QuickReplies: () => request("GET", "/api/quick-replies"),
   SaveQuickReply: (q) => (q.id ? request("PUT", `/api/quick-replies/${q.id}`, q) : request("POST", "/api/quick-replies", q)),
   DeleteQuickReply: (id) => request("DELETE", `/api/quick-replies/${id}`),
+  AIProviders: () => request("GET", "/api/ai/providers"),
+  SaveAI: (i) => (i.id ? request("PUT", `/api/ai/providers/${i.id}`, i) : request("POST", "/api/ai/providers", i)),
+  DeleteAI: (id) => request("DELETE", `/api/ai/providers/${id}`),
+  TestAI: (id) => request("POST", `/api/ai/providers/${id}/test`),
+  SetMainAI: (id) => request("POST", `/api/ai/providers/${id}/main`),
+  AIModels: (i) => request("POST", "/api/ai/models", i),
+  Personas: () => request("GET", "/api/personas"),
+  SavePersona: (p) => (p.id ? request("PUT", `/api/personas/${p.id}`, p) : request("POST", "/api/personas", p)),
+  DeletePersona: (id) => request("DELETE", `/api/personas/${id}`),
+  TryPersona: (p) => request("POST", "/api/persona-preview", p),
+  InsightStatus: () => request("GET", "/api/insights"),
+  SetInsightConfig: (cfg) => request("PUT", "/api/insights/config", cfg),
+  LeadInsight: (id) => request("GET", `/api/leads/${id}/insight`),
+  AnalyzeLead: (id) => request("POST", `/api/leads/${id}/insight`),
+  SaveMemory: (id, summary, facts) => request("PUT", `/api/leads/${id}/memory`, { summary, facts }),
+  OptOuts: () => request("GET", "/api/opt-outs"),
+  AllowContact: (phone) => request("POST", `/api/opt-outs/${enc(phone)}/allow`),
+  ConfirmOptOut: (phone) => request("POST", `/api/opt-outs/${enc(phone)}/confirm`),
+  ResolveHandover: (id) => request("POST", `/api/leads/${id}/handover/done`),
+  AIUsage: (days) => request("GET", `/api/ai/usage?days=${days}`),
+  AuditLog: (before) => request("GET", `/api/audit?before=${before}`),
+  FollowUpStatus: () => request("GET", "/api/followup"),
+  SetFollowUp: (cfg) => request("PUT", "/api/followup", cfg),
+  ApproveFollowUp: (id, body) => request("POST", `/api/followup/drafts/${id}/approve`, { body }),
+  DiscardFollowUp: (id) => request("POST", `/api/followup/drafts/${id}/discard`),
+  AutoReplyStatus: () => request("GET", "/api/autoreply"),
+  SetAutoReply: (change, confirm) => request("PUT", "/api/autoreply", { ...change, confirm_auto: confirm }),
+  PauseAutoReply: (input) => request("POST", "/api/autoreply/pause", input),
+  ApproveReply: (id, body) => request("POST", `/api/autoreply/drafts/${id}/approve`, { body }),
+  DiscardReply: (id) => request("POST", `/api/autoreply/drafts/${id}/discard`),
+  RetryAutoReply: (id, code) => request("POST", `/api/autoreply/${id}/retry`, { confirm_code: code }),
+  AutoReplyHistory: (before) => request("GET", `/api/autoreply/history?before=${before}`),
+  TestAutoReply: (input) => request("POST", "/api/autoreply/test", input),
+  Handlers: (items) => request("POST", "/api/handlers", { items }),
+  AssignHandler: (items, to) => request("POST", "/api/handlers/assign", { items, to }),
+  ChatReplyState: (server, session, leadId) =>
+    request("GET", `/api/autoreply/chat?server=${enc(server)}&session=${enc(session)}&lead_id=${leadId}`),
   ApplyDrafts: (input) => request("POST", "/api/leads/drafts", input),
   DeleteLeads: (ids) => request("POST", "/api/leads/delete", { lead_ids: ids }),
   AssignLeads: (input) => request("POST", "/api/leads/assign", input),
@@ -207,6 +294,8 @@ export const webApi: Api = {
   DeleteChat: (server, session, chat) =>
     request("DELETE", `/api/inbox/chats?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}`),
   InboxGroups: (server, session) => request("GET", `/api/inbox/groups?server=${enc(server)}&session=${enc(session)}`),
+  InboxMedia: (server, session, chat, id) =>
+    mediaURL(`/api/inbox/media?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}&id=${enc(id)}`),
   InboxMessages: (server, session, chat) =>
     request("GET", `/api/inbox/messages?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}&limit=100`),
 };

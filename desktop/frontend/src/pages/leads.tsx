@@ -1,16 +1,19 @@
-import { Search, Trash2, Upload, X } from "lucide-react";
+import { Bot, Headset, Search, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DELETE_LEADS_INFO, DeleteDialog } from "@/components/delete-dialog";
+import { useAssign, useHandlers } from "@/components/handler";
 import { LeadPanel } from "@/components/lead-panel";
 import { LeadsTable } from "@/components/leads-table";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { Input, Label as FieldLabel, NativeSelect } from "@/components/ui/input";
-import { api, DRAFT_FILTERS, STATUSES, WA_CHECKS, queueable, renderTemplate, type Account, type ImportResult, type Lead, type Template } from "@/lib/api";
+import { api, DRAFT_FILTERS, STATUSES, WA_CHECKS, queueable, renderTemplate, type Account, type HandlerRef, type ImportResult, type Lead, type Template } from "@/lib/api";
 import { LabelFilterSelect, useLabels } from "@/lib/labels";
 import { ALL, AccountFilterSelect, accountLabel, useAccounts } from "@/lib/accounts";
 import { useGuard } from "@/lib/session";
 import { cn } from "@/lib/utils";
+
+const handlerRef = (l: Lead): HandlerRef => ({ server: l.wa_server, session: l.wa_session, lead_id: l.id });
 
 export function LeadsPage() {
   const guard = useGuard();
@@ -68,6 +71,29 @@ export function LeadsPage() {
     },
     [load],
   );
+
+  // Yang belum dipegang nomor belum punya percakapan.
+  const handled = useMemo(() => leads.filter((l) => l.wa_session).map(handlerRef), [leads]);
+  const handlerOf = useHandlers(handled);
+  const assign = useAssign();
+  const [assigning, setAssigning] = useState(false);
+
+  async function assignPicked(to: "ai" | "cs") {
+    setAssigning(true);
+    try {
+      const r = await assign(pickedLeads.map(handlerRef), to);
+      setPicked(new Set());
+      setNotice(
+        `${r.updated} percakapan dipegang ${to === "ai" ? "AI, mulai pesan pelanggan berikutnya" : "CS sampai diserahkan lagi ke AI"}.` +
+          (r.skipped > 0 ? ` ${r.skipped} dilewati karena auto balas tidak berlaku untuk kontaknya.` : ""),
+      );
+      setError("");
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setAssigning(false);
+    }
+  }
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
 
@@ -171,6 +197,14 @@ export function LeadsPage() {
             </span>
             <DraftsDialog leads={pickedLeads} onDone={done} />
             <AssignDialog leads={pickedLeads} accounts={accounts} onDone={done} />
+            <Button size="sm" disabled={assigning} onClick={() => void assignPicked("ai")}>
+              <Bot />
+              Serahkan ke AI
+            </Button>
+            <Button size="sm" disabled={assigning} onClick={() => void assignPicked("cs")}>
+              <Headset />
+              Pegang CS
+            </Button>
             <Button size="sm" variant="danger-outline" onClick={() => setDeleting(true)}>
               <Trash2 />
               Hapus
@@ -196,6 +230,7 @@ export function LeadsPage() {
             leads={leads}
             selectedId={selected}
             onSelect={setSelected}
+            handlerOf={(l) => handlerOf(handlerRef(l))}
             numberLabel={(l) => accountLabel(accounts, l.wa_server, l.wa_session)}
             empty={q ? `Tidak ada leads yang cocok dengan "${q}".` : "Belum ada leads di sini."}
             picked={picked}

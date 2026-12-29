@@ -1,7 +1,7 @@
 // Data contoh untuk mengerjakan tampilan di browser. Semua nama dan nomor fiktif.
 import {
   type QuickReply, SavedFile, STATUSES, queueable, renderTemplate } from "./api";
-import type { Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, RecapConfig, ServerInfo, Status, Template } from "./api";
+import type { OptOut, Handler, HandlerRef, AutoReply, ReplyConfig, ReplyNumber, ReplyPause, ReplyStatus, InsightConfig, InsightStatus, LeadInsight, AIPreset, AIProvider, FollowUpConfig, FollowUpDraft, FollowUpStatus, Persona, Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, RecapConfig, ServerInfo, Status, Template } from "./api";
 
 const now = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -93,6 +93,83 @@ let quickReplies: QuickReply[] = [
   { id: 2, shortcut: "demo", body: "Boleh Kak, kapan ada waktu 10 menit untuk demo sistemnya?" },
   { id: 3, shortcut: "konfirmasi", body: "Saya konfirmasi datanya ya Kak: {nama}, {alamat}, nomor {nomor}." },
 ];
+const aiPresets: AIPreset[] = [
+  { kind: "gemini", label: "Google Gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai" },
+  { kind: "openai", label: "OpenAI", base_url: "https://api.openai.com/v1" },
+  { kind: "anthropic", label: "Anthropic Claude", base_url: "https://api.anthropic.com/v1" },
+  { kind: "openrouter", label: "OpenRouter", base_url: "https://openrouter.ai/api/v1" },
+  { kind: "deepseek", label: "DeepSeek", base_url: "https://api.deepseek.com" },
+  { kind: "custom", label: "Custom", base_url: "" },
+];
+let aiProviders: AIProvider[] = [
+  { id: 1, name: "Gemini kantor", kind: "gemini", kind_label: "Google Gemini", base_url: aiPresets[0].base_url, api_key_hint: "…a1b2", model: "model-contoh-a", main: true, status: "ok", latency_ms: 820, checked_at: now - 600, price_in: 0.3, price_out: 2.5 },
+  { id: 2, name: "OpenRouter cadangan", kind: "openrouter", kind_label: "OpenRouter", base_url: aiPresets[3].base_url, api_key_hint: "…c3d4", model: "model-contoh-b", main: false, status: "error", error: "saldo atau kuota penyedia habis (402)", latency_ms: 310, checked_at: now - 7200, price_in: null, price_out: null },
+];
+let personas: Persona[] = [
+  { id: 1, name: "Konsultan ramah", instructions: "Kamu konsultan yang hangat dan sabar. Sapa dengan nama, lanjutkan topik terakhir, lalu ajukan satu pertanyaan ringan. Maksimal 3 kalimat.", facts: "Program: [isi nama program]\nBiaya: [isi biaya]" },
+];
+let insightCfg: InsightConfig = { enabled: false, include_inbound: false, daily_limit: 200 };
+let optOuts: OptOut[] = [
+  { phone: "6281200000901", name: "Ibu Wulan", at: now - 3600, body: "Gak usah kirim brosur lagi kak, saya mau daftar", review: true },
+  { phone: "6281200000902", name: "Pak Joko", at: now - 86400, body: "STOP", review: false },
+];
+let insights: LeadInsight[] = [
+  {
+    lead_id: 1, name: "Ibu Rina", phone: "6281234567890", label: "Orang tua", status: "membalas", session: "nomor1", score: 78, opt_out: false, needs_human: true,
+    reasons: [{ label: "Pernah membalas", points: 10 }, { label: "Siap membeli (keyakinan AI 95%)", points: 38 }, { label: "Ditandai Minat", points: 15 }, { label: "Aktif mengobrol, 9 pesan", points: 15 }],
+    insight: { intent: "siap_beli", confidence: 0.95, evidence: "saya mau daftar untuk anak saya", stage: "siap_beli", summary: "Ibu Rina mencari bimbel untuk anak kelas 6 dan sudah setuju dengan jadwal Sabtu.", facts: [{ kind: "kebutuhan", text: "Anak kelas 6" }, { kind: "jadwal", text: "Bisa hari Sabtu pagi" }], next_action: "Kirim cara pendaftaran dan pembayaran", handover_reason: "Siap membeli.", source: "ai", model: "model-contoh-a", updated_at: now - 600 },
+    history: [{ msg_ts: now - 700, intent: "siap_beli", confidence: 0.95, evidence: "saya mau daftar untuk anak saya", source: "ai" }, { msg_ts: now - 90000, intent: "tanya_harga", confidence: 0.9, evidence: "berapa biayanya?", source: "ai" }],
+  },
+  {
+    lead_id: 2, name: "Dimas", phone: "6281234567891", label: "Siswa", status: "membalas", session: "nomor1", score: 41, opt_out: false, needs_human: false,
+    reasons: [{ label: "Pernah membalas", points: 10 }, { label: "Menanyakan harga (keyakinan AI 100%)", points: 25 }, { label: "Membalas dalam 7 hari terakhir", points: 6 }],
+    insight: { intent: "tanya_harga", confidence: 1, evidence: "sebulan berapa kak?", stage: "penjajakan", summary: "Dimas menanyakan biaya per bulan.", facts: [], next_action: "Jawab biaya, lalu tawarkan kelas percobaan", source: "ai", model: "model-contoh-a", updated_at: now - 90000 },
+  },
+];
+const insightStatus = (): InsightStatus => ({ config: { ...insightCfg }, leads: insights, total: insights.length, analyzed_today: 2 });
+let followCfg: FollowUpConfig = { enabled: false, auto: false, persona_id: 1, scope: "semua", include_inbound: false, days: [2, 4, 7], start_hour: 8, end_hour: 20, daily_limit: 100 };
+const mockDraft = (id: number, step: number, name: string, label: string, body: string, extra: Partial<FollowUpDraft> = {}): FollowUpDraft => ({
+  id, lead_id: id, step, body, name, label, status: "review", provider: "Gemini kantor", model: "model-contoh-a", persona: "Konsultan ramah",
+  created_at: now - 1800, updated_at: now - 1800, phone: `628123456789${id}`, server: "vps1", session: "nomor1", ...extra,
+});
+let followDrafts: FollowUpDraft[] = [
+  mockDraft(1, 1, "Ibu Rina", "Orang tua", "Halo Bu Rina, bagaimana hasil diskusinya dengan Bapak? Kalau ada yang ingin ditanyakan, saya bantu jelaskan ya."),
+  mockDraft(2, 2, "Dimas", "Siswa", "Hai Dimas, kemarin kamu bilang masih bingung di materi fungsi. Mau mulai dari bagian itu dulu?"),
+  mockDraft(3, 3, "Bapak Anton", "Orang tua", "Selamat siang Pak Anton, minggu ini ada potongan 10%.", { reason: "Ada angka yang tidak ada di daftar fakta: 10." }),
+  mockDraft(4, 1, "Ibu Sari", "Orang tua", "Terima kasih Bu, kami tunggu kabarnya.", { status: "sent", updated_at: now - 86400 }),
+];
+const followStatus = (): FollowUpStatus => ({
+  config: structuredClone(followCfg),
+  active: followCfg.enabled,
+  drafts: followDrafts.filter((d) => ["review", "approved", "sending"].includes(d.status)),
+  recent: followDrafts.filter((d) => ["sent", "discarded", "uncertain"].includes(d.status)),
+  draft_today: 3,
+});
+let replyCfg: ReplyConfig = { enabled: false, human_pause_minutes: 720, max_per_hour: 10, max_per_day: 30, ai_per_day: 300, test_mode: false, test_phones: [] };
+const mockReplyNumber = (session: string, phone: string, extra: Partial<ReplyNumber> = {}): ReplyNumber => ({
+  server: "vps1", session, phone, enabled: false, auto: false, persona_id: 0, persona: "", audience: "leads", delay_seconds: 20, max_wait_seconds: 90, start_hour: 0, end_hour: 24, active: false, sent_today: 0, ...extra,
+});
+let replyNumbers: ReplyNumber[] = [mockReplyNumber("nomor1", "6281200000001", { persona_id: 1, enabled: true, sent_today: 4 }), mockReplyNumber("nomor2", "6281200000002")];
+const mockReply = (id: number, lead: number, name: string, incoming: string, body: string, extra: Partial<AutoReply> = {}): AutoReply => ({
+  id, lead_id: lead, name, incoming, body, status: "review", server: "vps1", session: "nomor1", phone: `628123456789${lead}`, messages: incoming.split("\n").length, manual: false, handled: false, persona: "Konsultan ramah", model: "model-contoh-a",
+  tokens_in: 1240, tokens_out: 96, cost_usd: 0.0006, latency_ms: 1800, last_ts: now - 900, created_at: now - 900, ...extra,
+});
+let replies: AutoReply[] = [
+  mockReply(5, 1, "Ibu Rina", "halo kak\nmau tanya\nada kelas hari Sabtu?", "Halo Bu Rina, ada ya. Untuk anaknya kelas berapa, Bu?"),
+  mockReply(4, 2, "Dimas", "bisa kurang ga harganya?", "Coba saya tanyakan ke tim dulu ya, Dimas.", { status: "handover", reason: "Menawar harga." }),
+  mockReply(3, 3, "Bapak Anton", "gurunya siapa saja?", "", { status: "handover", reason: "AI tidak tahu jawabannya.", last_ts: now - 5400 }),
+  mockReply(2, 4, "Ibu Sari", "makasih infonya", "Sama-sama Bu Sari, kabari kami kalau ada yang ingin ditanyakan ya.", { status: "sent", last_ts: now - 7200, sent_at: now - 7175 }),
+  mockReply(1, 5, "Ibu Wati", "alamatnya di mana?", "", { status: "handover", handled: true, reason: "AI gagal menjawab.", error: "Gemini kantor: batas pemakaian atau kuota tercapai (429)", tokens_in: 0, tokens_out: 0, cost_usd: null, latency_ms: 400, last_ts: now - 90000 }),
+];
+let replyPauses: ReplyPause[] = [{ server: "vps1", session: "nomor1", contact: "6281234567894", lead_id: 4, name: "Ibu Sari", until: now + 5 * H, reason: "CS membalas sendiri." }];
+const replyStatus = (): ReplyStatus => ({
+  config: { ...replyCfg },
+  numbers: replyNumbers.map((n) => ({ ...n, persona: personas.find((p) => p.id === n.persona_id)?.name ?? "", active: replyCfg.enabled && n.enabled, problem: n.enabled && !replyCfg.enabled ? "Auto balas dimatikan." : undefined })),
+  open: replies.filter((r) => ["waiting", "writing", "ready", "review", "approved", "sending"].includes(r.status)),
+  needs_human: replies.filter((r) => ["handover", "uncertain"].includes(r.status) && !r.handled),
+  paused: replyPauses,
+  ai_today: 6,
+});
 let autosend: AutoSendConfig = { enabled: false, numbers: [{ Server: "vps1", Session: "nomor1" }, { Server: "vps1", Session: "nomor2", interval_minutes: 120, interval_max_minutes: 180, start_hour: 10, end_hour: 22 }], interval_minutes: 60, interval_max_minutes: 90, start_hour: 8, end_hour: 20 };
 let recap: RecapConfig = { enabled: false, server: "vps1", session: "nomor1", backups: [{ Server: "vps1", Session: "nomor2" }], chat_ids: ["120363000000000000@g.us"], start_hour: 5, end_hour: 21 };
 const recapStatus = () => ({
@@ -281,12 +358,18 @@ function mockRoom(session: string, chat: string): InboxMessage[] {
     if (lead.last_inbound_at)
       list.push({ id: `i${lead.id}`, from_me: false, ts: lead.last_inbound_at, has_media: false, body: "Iya kak, boleh. Ada apa ya?" });
     list.sort((a, b) => a.ts - b.ts);
+    const [ours, theirs] = [list.find((m) => m.from_me), list.find((m) => !m.from_me)];
+    if (ours && theirs && lead.name === "Kursus Akuntansi Teliti") {
+      theirs.quote = { body: ours.body, from: "me" };
+      list.push({ id: `a${lead.id}`, from_me: true, ts: theirs.ts + 25, has_media: false, body: "Terima kasih, Kak. Untuk jenjang apa ya?", quote: { body: theirs.body, from: "contact" } });
+      list.sort((a, b) => a.ts - b.ts);
+    }
   } else {
     const st = strangers.find((x) => x.chat_id === chat);
     if (st) {
       list = [
         { id: `s1-${chat}`, from_me: !st.me, ts: now - (st.ago + 2) * H, has_media: false, body: "Siang, ini dengan siapa ya?" },
-        { id: `s2-${chat}`, from_me: false, ts: now - (st.ago + 1) * H, has_media: true, body: "" },
+        { id: `s2-${chat}`, from_me: false, ts: now - (st.ago + 1) * H, has_media: true, media_type: "image/svg+xml", body: "" },
         { id: `s3-${chat}`, from_me: st.me, ts: now - st.ago * H, has_media: false, body: st.body },
       ];
     }
@@ -351,6 +434,16 @@ let chatgptConnections = [
   { id: "g1", name: "ChatGPT", created_at: Math.floor(Date.now() / 1000) - 2 * 86400, last_used_at: Math.floor(Date.now() / 1000) - 600 },
 ];
 
+const mockHandler = (r: HandlerRef): Handler => {
+  const l = leads.find((x) => x.id === r.lead_id);
+  const session = r.session || l?.wa_session || "";
+  const n = replyNumbers.find((x) => x.session === session);
+  const p = replyPauses.find((x) => x.session === session && x.contact === l?.phone);
+  const off = !session ? "Belum dipegang nomor WhatsApp mana pun." : !replyCfg.enabled ? "Auto balas dimatikan." : !n?.enabled ? "Auto balas di nomor ini mati." : "";
+  const needs = replies.some((x) => x.lead_id === r.lead_id && x.session === session && ["handover", "uncertain"].includes(x.status) && !x.handled);
+  return { ...r, handler: off || p ? "cs" : "ai", can_assign: !off, reason: off || p?.reason, until: p?.until ?? 0, auto: !!n?.auto, needs_human: needs };
+};
+
 export const mockApi: Api = {
   GetSettings: () => wait({ baseUrl: "https://leads.example.com", username: "admin" }),
   Login: async (_b, _u, p) => {
@@ -387,7 +480,7 @@ export const mockApi: Api = {
   Lead: (id) => {
     const lead = leads.find((l) => l.id === id);
     if (!lead) return Promise.reject("tidak ditemukan");
-    return wait({ lead, messages: messages[id] ?? [] });
+    return wait({ lead, messages: messages[id] ?? [], opt_out: optOuts.find((o) => o.phone === lead.phone) ?? null });
   },
   UpdateLead: (id, p: LeadPatch) => {
     leads = leads.map((l) => {
@@ -562,6 +655,180 @@ export const mockApi: Api = {
     quickReplies = quickReplies.filter((x) => x.id !== id);
     await wait(null);
   },
+  AIProviders: () => wait({ providers: [...aiProviders].sort((a, b) => Number(b.main) - Number(a.main)), presets: aiPresets }),
+  AIModels: async (i) => {
+    await wait(null, 300);
+    if (i.api_key?.includes("salah")) throw "API key ditolak (401)";
+    return { models: ["model-contoh-a", "model-contoh-b", "model-contoh-c"] };
+  },
+  SaveAI: async (i) => {
+    await wait(null, 300);
+    if (aiProviders.some((p) => p.name.toLowerCase() === i.name.toLowerCase() && p.id !== i.id)) throw "nama penyedia sudah dipakai";
+    if (i.model.includes("salah") && !i.force) throw "UNREACHABLE:tes penyedia AI gagal: model atau alamat tidak ditemukan (404)";
+    const old = aiProviders.find((p) => p.id === i.id);
+    const preset = aiPresets.find((p) => p.kind === i.kind)!;
+    const saved: AIProvider = {
+      id: old?.id ?? Math.max(0, ...aiProviders.map((p) => p.id)) + 1,
+      name: i.name, kind: i.kind, kind_label: preset.label, base_url: i.base_url || preset.base_url, model: i.model,
+      api_key_hint: i.api_key ? "…" + i.api_key.slice(-4) : (old?.api_key_hint ?? ""),
+      main: old?.main ?? !aiProviders.length, status: i.force ? "error" : "ok", error: i.force ? "model atau alamat tidak ditemukan (404)" : undefined, latency_ms: 640, checked_at: now, price_in: i.price_in, price_out: i.price_out,
+    };
+    aiProviders = old ? aiProviders.map((p) => (p.id === old.id ? saved : p)) : [...aiProviders, saved];
+    return saved;
+  },
+  DeleteAI: async (id) => {
+    if (aiProviders.find((p) => p.id === id)?.main && aiProviders.length > 1) throw "ini penyedia utama; jadikan penyedia lain utama dulu";
+    aiProviders = aiProviders.filter((p) => p.id !== id);
+    await wait(null);
+  },
+  TestAI: async (id) => {
+    await wait(null, 300);
+    return aiProviders.find((p) => p.id === id)!;
+  },
+  SetMainAI: async (id) => {
+    await wait(null, 300);
+    const p = aiProviders.find((x) => x.id === id)!;
+    if (p.status === "error") throw `UNREACHABLE:tes penyedia AI gagal: ${p.error}`;
+    aiProviders = aiProviders.map((x) => ({ ...x, main: x.id === id }));
+    return { ...p, main: true };
+  },
+  Personas: () => wait([...personas]),
+  SavePersona: async (p) => {
+    const saved = { ...p, id: p.id || Math.max(0, ...personas.map((x) => x.id)) + 1 };
+    personas = p.id ? personas.map((x) => (x.id === p.id ? saved : x)) : [...personas, saved];
+    return wait(saved, 200);
+  },
+  DeletePersona: async (id) => {
+    if (followCfg.enabled && followCfg.persona_id === id) throw "persona ini dipakai auto follow up; pilih persona lain dulu";
+    personas = personas.filter((x) => x.id !== id);
+    await wait(null);
+  },
+  TryPersona: () => wait({ text: "Halo Bu Rina, bagaimana hasil diskusinya dengan Bapak? Kalau ada yang ingin ditanyakan, saya bantu jelaskan ya.", warning: "" }, 400),
+  InsightStatus: () => wait(insightStatus()),
+  SetInsightConfig: async (cfg) => {
+    insightCfg = { ...cfg };
+    return wait(insightStatus(), 200);
+  },
+  LeadInsight: (id) => wait(insights.find((i) => i.lead_id === id) ?? insights[1]),
+  AnalyzeLead: (id) => wait(insights.find((i) => i.lead_id === id) ?? insights[1], 400),
+  SaveMemory: async (id, summary, facts) => {
+    insights = insights.map((i) => (i.lead_id === id && i.insight ? { ...i, insight: { ...i.insight, summary, facts } } : i));
+    await wait(null);
+  },
+  ResolveHandover: async (id) => {
+    insights = insights.map((i) => (i.lead_id === id ? { ...i, needs_human: false } : i));
+    await wait(null);
+  },
+  OptOuts: () => wait({ entries: [...optOuts] }),
+  AllowContact: async (phone) => {
+    optOuts = optOuts.filter((o) => o.phone !== phone);
+    await wait(null);
+  },
+  ConfirmOptOut: async (phone) => {
+    optOuts = optOuts.map((o) => (o.phone === phone ? { ...o, review: false } : o));
+    await wait(null);
+  },
+  AIUsage: (days) =>
+    wait({
+      days,
+      rows: [
+        { purpose: "analisis", provider: "Gemini kantor", model: "model-contoh-a", calls: 120, errors: 2, tokens_in: 184000, tokens_out: 21000, cost_usd: 0.1077, unpriced: 0, latency_ms: 1400 },
+        { purpose: "draft", provider: "OpenRouter cadangan", model: "model-contoh-b", calls: 14, errors: 0, tokens_in: 21000, tokens_out: 1500, cost_usd: 0, unpriced: 14, latency_ms: 2100 },
+      ],
+    }),
+  AuditLog: (before) =>
+    wait({
+      entries: before
+        ? []
+        : [
+            { id: 3, ts: now - 60, actor: "dashboard", action: "PUT /api/followup", ok: true, detail: "200" },
+            { id: 2, ts: now - 900, actor: "chatgpt", action: "send_message", target: "lead_id=1", ok: true, detail: "dikonfirmasi" },
+            { id: 1, ts: now - 4000, actor: "dashboard", action: "login", ok: false, detail: "username atau password salah" },
+          ],
+    }),
+  FollowUpStatus: () => wait(followStatus()),
+  SetFollowUp: async (cfg) => {
+    if (cfg.enabled && !cfg.persona_id) throw "pilih persona sebelum menyalakan auto follow up";
+    followCfg = structuredClone(cfg);
+    return wait(followStatus(), 200);
+  },
+  ApproveFollowUp: async (id, body) => {
+    followDrafts = followDrafts.map((d) => (d.id === id ? { ...d, status: "approved", reason: "", body: body || d.body } : d));
+    await wait(null);
+  },
+  DiscardFollowUp: async (id) => {
+    followDrafts = followDrafts.map((d) => (d.id === id ? { ...d, status: "discarded", reason: "Dibuang admin.", updated_at: now } : d));
+    await wait(null);
+  },
+  AutoReplyStatus: () => wait(replyStatus()),
+  SetAutoReply: async (change, confirm) => {
+    await wait(null);
+    const { number, ...general } = change;
+    const cfg = { ...replyCfg, ...general };
+    const next = replyNumbers.map((n) => (number && n.session === number.session ? { ...n, ...number } : n));
+    if (next.some((n) => n.enabled && !n.persona_id)) throw "pilih persona untuk nomor ini sebelum menyalakannya";
+    const armed = next.filter((n) => n.enabled && n.auto);
+    const more = armed.some((n) => {
+      const old = replyNumbers.find((o) => o.session === n.session)!;
+      return !(old.enabled && old.auto) || (old.audience === "leads" && n.audience === "semua");
+    });
+    const tests = cfg.test_mode ? cfg.test_phones.filter((p) => !(replyCfg.test_mode && replyCfg.test_phones.includes(p))) : [];
+    if (!confirm && (more || (armed.length > 0 && cfg.enabled && ((replyCfg.test_mode && !cfg.test_mode) || tests.length > 0)) || (armed.length > 0 && cfg.enabled && !replyCfg.enabled))) {
+      throw "CONFIRM_AUTO:" + armed.map((n) => `Nomor ${n.session} membalas ${n.audience === "semua" ? "SEMUA orang yang chat, termasuk chat pribadi" : "leads saja"} secara otomatis TANPA ditinjau.`).join("\n");
+    }
+    replyCfg = cfg;
+    replyNumbers = next;
+    return replyStatus();
+  },
+  PauseAutoReply: async (i) => {
+    const contact = i.phone ?? (i.lead_id ? (leads.find((l) => l.id === i.lead_id)?.phone ?? String(i.lead_id)) : "");
+    const same = (p: ReplyPause) => p.session === i.session && (p.contact === contact || (!!i.lead_id && p.lead_id === i.lead_id));
+    replyPauses = replyPauses.filter((p) => !same(p));
+    if (!i.resume) {
+      replyPauses = [{ server: i.server, session: i.session, contact, lead_id: i.lead_id, name: leads.find((l) => l.id === i.lead_id)?.name, until: i.minutes ? now + i.minutes * 60 : -1, reason: "Dijeda manual." }, ...replyPauses];
+    }
+    await wait(null);
+  },
+  ApproveReply: async (id, body) => {
+    replies = replies.map((r) => (r.id === id ? { ...r, status: "sent", manual: true, reason: "", body: body || r.body, sent_at: now } : r));
+    await wait(null);
+  },
+  DiscardReply: async (id) => {
+    replies = replies.map((r) => (r.id === id ? { ...r, handled: true, status: r.status === "review" ? "discarded" : r.status, reason: r.status === "review" ? "Dibuang admin." : r.reason } : r));
+    await wait(null);
+  },
+  RetryAutoReply: async (id, code) => {
+    await wait(null);
+    if (!code) return { reply_id: id, queued: false, reply: "Halo, alamat kami di Jl. Contoh 1. Mau dibantu daftar?", result: "siap", confirm_code: "contoh" };
+    replies = replies.map((r) => (r.id === id ? { ...r, status: "sent", manual: true, handled: false, reason: "", error: undefined, body: "Halo, alamat kami di Jl. Contoh 1. Mau dibantu daftar?", sent_at: now } : r));
+    return { reply_id: id, queued: true, result: "disetujui" };
+  },
+  AutoReplyHistory: (before) => wait({ entries: before ? [] : replies.filter((r) => ["sent", "handover", "discarded", "uncertain"].includes(r.status)) }),
+  TestAutoReply: (i) =>
+    wait(
+      {
+        result: i.message.includes("diskon") ? ("serahkan_ke_cs" as const) : ("draft" as const),
+        reply: i.message.includes("diskon") ? "" : "Halo, terima kasih sudah bertanya. Untuk anaknya kelas berapa ya?",
+        reason: i.message.includes("diskon") ? "AI tidak tahu jawabannya." : undefined,
+        persona: "Konsultan ramah", blockers: replyCfg.enabled ? [] : ["Auto balas dimatikan."], tokens_in: 910, tokens_out: 60, latency_ms: 1500,
+      },
+      400,
+    ),
+  Handlers: (items) => wait({ handlers: items.map(mockHandler) }),
+  AssignHandler: async (items, to) => {
+    let updated = 0;
+    for (const h of items.map(mockHandler)) {
+      if (!h.can_assign) continue;
+      await mockApi.PauseAutoReply({ server: h.server || "vps1", session: h.session || leads.find((l) => l.id === h.lead_id)!.wa_session, lead_id: h.lead_id, resume: to === "ai" });
+      updated++;
+    }
+    return { updated, skipped: items.length - updated };
+  },
+  ChatReplyState: (_server, session, leadId) => {
+    const phone = leads.find((l) => l.id === leadId)?.phone;
+    const p = replyPauses.find((x) => x.session === session && x.contact === phone);
+    return wait({ available: !!replyNumbers.find((n) => n.session === session)?.enabled && replyCfg.enabled, paused: !!p, until: p?.until ?? 0, reason: p?.reason });
+  },
   ApplyDrafts: async (input) => {
     const body = input.template_id ? templates.find((t) => t.id === input.template_id)?.body : input.text;
     if (!body?.trim()) throw "pilih template atau isi teks pesan";
@@ -668,6 +935,12 @@ export const mockApi: Api = {
   DeleteChat: (_server, session, chat) => {
     deletedChats.add(session + "/" + chat);
     return wait(undefined);
+  },
+  InboxMedia: async (_server, _session, _chat, id) => {
+    await wait(null, 200);
+    if (id === "g5") throw "media tidak bisa diambil dari WhatsApp, mungkin sudah kedaluwarsa; coba buka di HP";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#c9ded7"/><text x="160" y="106" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#0f5c4c">Gambar contoh</text></svg>`;
+    return { url: "data:image/svg+xml," + encodeURIComponent(svg), type: "image/svg+xml" };
   },
   InboxMessages: (_server, session, chat) => {
     const group = groups.find((g) => g.session === session && g.chat_id === chat);

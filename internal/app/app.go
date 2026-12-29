@@ -40,6 +40,24 @@ type App struct {
 	// Fetcher mengunduh file dari link (upload_file). Bawaannya hanya mau
 	// menghubungi alamat publik; diganti di tes.
 	Fetcher *http.Client
+	// AIHTTP menghubungi penyedia AI; juga hanya ke alamat publik.
+	AIHTTP *http.Client
+
+	// Auto follow up: masalah terakhir dan yang sedang ditunda.
+	followMu      sync.Mutex
+	followErr     string
+	followRetryAt time.Time
+	followSkips   map[int64]time.Time
+	insightWait   aiBackoff
+
+	// Auto balas: replyMu menjaga perubahan pengaturan dan kode konfirmasinya.
+	replyMu    sync.Mutex
+	replyCodes map[string]pendingReplyChange
+	retries    map[string]pendingRetry
+
+	// Monitoring: kapan server menyala dan denyut proses latar.
+	started time.Time
+	beats   heartbeat
 
 	srvMu   sync.RWMutex
 	clients map[string]*waha.Client
@@ -56,7 +74,7 @@ type App struct {
 // New membuat App dan memuat server dari database. Server di config.yaml
 // yang belum ada di database dimasukkan dulu (isian awal).
 func New(ctx context.Context, cfg *config.Config, st *store.Store, box *secret.Box) (*App, error) {
-	a := &App{Cfg: cfg, Store: st, Box: box, clients: map[string]*waha.Client{}, now: time.Now, pending: map[string]pendingSend{}, CheckGap: 700 * time.Millisecond, Fetcher: safeFetcher()}
+	a := &App{Cfg: cfg, Store: st, Box: box, clients: map[string]*waha.Client{}, now: time.Now, pending: map[string]pendingSend{}, CheckGap: 700 * time.Millisecond, Fetcher: safeFetcher(), AIHTTP: aiHTTP(), followSkips: map[int64]time.Time{}, started: time.Now()}
 	for _, s := range cfg.Servers {
 		enc, err := box.Encrypt(s.APIKey)
 		if err != nil {
@@ -293,15 +311,17 @@ type pendingSend struct {
 	// Auto: pratinjau ini dibuat auto kirim, bukan orang. Dipakai supaya
 	// statistik tidak menghitungnya dua kali sebagai kiriman manual.
 	Auto bool
+	// Source: asal pesannya (store.SourceManualCS dst.).
+	Source string
 	// File: lampiran; Text jadi caption. nil = pesan teks biasa.
 	File *pendingFile
 }
 
-// markAutoSend menandai pratinjau sebagai milik auto kirim.
-func (a *App) markAutoSend(code string) {
+// markAutoSend menandai pratinjau sebagai kiriman mesin.
+func (a *App) markAutoSend(code, source string) {
 	a.mu.Lock()
 	if p, ok := a.pending[code]; ok {
-		p.Auto = true
+		p.Auto, p.Source = true, source
 		a.pending[code] = p
 	}
 	a.mu.Unlock()
@@ -435,25 +455,60 @@ func (a *App) ConfirmSend(ctx context.Context, code string) (*waha.Message, *pen
 	if err != nil {
 		return nil, nil, err
 	}
+	// Asalnya dicatat sebelum dikirim, supaya auto balas bisa membedakan CS yang
+	// mengambil alih dari template dan kiriman mesin.
+	contact := phone.FromChatID(p.ChatID)
+	if p.Source == "" {
+		p.Source = store.SourceManualCS
+		if ok, err := a.Store.IsTemplate(ctx, contact, p.Text); err != nil {
+			return nil, nil, err
+		} else if ok {
+			p.Source = store.SourceTemplate
+		}
+	}
+	mark, err := a.Store.StartSend(ctx, p.Server, p.Session, contact, p.Text, p.Source, a.now())
+	if err != nil {
+		return nil, nil, err
+	}
+	// Kalau hasilnya tidak pasti, catatannya dibiarkan: pesannya mungkin sampai.
+	marked := func(msg *waha.Message, err error) {
+		id := ""
+		if err == nil {
+			id = msg.ID
+		}
+		if err == nil && id == "" || err != nil && waha.MaybeSent(err) {
+			return
+		}
+		if merr := a.Store.EndSend(context.WithoutCancel(ctx), mark, id); merr != nil {
+			slog.Warn("asal kiriman gagal dilengkapi", "error", merr)
+		}
+	}
 	var msg *waha.Message
 	var keepErr error
 	if p.File != nil {
-		if msg, err = a.sendPendingFile(ctx, c, p); err != nil {
+		msg, err = a.sendPendingFile(ctx, c, p)
+		marked(msg, err)
+		if err != nil {
 			return nil, nil, sendFileError(err)
 		}
 		// Sudah terkirim: pencatatan tidak boleh batal karena browser ditutup.
 		ctx = context.WithoutCancel(ctx)
 		if msg.ID == "" {
-			msg.ID = "lokal-" + p.File.ID
+			msg.ID = store.LocalID + p.File.ID
 		}
 		keepErr = a.keepFile(ctx, p, msg)
-	} else if msg, err = c.SendText(ctx, p.Session, p.ChatID, p.Text); err != nil {
-		if waha.MaybeSent(err) {
-			err = &maybeSentError{err}
+	} else {
+		msg, err = c.SendText(ctx, p.Session, p.ChatID, p.Text)
+		marked(msg, err)
+		if err != nil {
+			if waha.MaybeSent(err) {
+				err = &maybeSentError{err}
+			}
+			return nil, nil, err
 		}
-		return nil, nil, err
 	}
 	a.recordSent(ctx, p, msg)
+	a.humanReplied(ctx, msg.ID, store.Message{Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: a.now().Unix(), Source: p.Source}, phone.FromChatID(p.ChatID))
 	if !p.Auto {
 		// Kiriman auto dicatat di autoSendOne, lengkap dengan alasan gagalnya.
 		a.logSend(ctx, store.Event{Source: store.SourceManual, OK: true,
@@ -485,10 +540,10 @@ func (a *App) recordSent(ctx context.Context, p pendingSend, msg *waha.Message) 
 	}
 	if id == "" {
 		code, _ := randomCode()
-		id = "lokal-" + code
+		id = store.LocalID + code
 	}
 	_, err := a.Store.RecordMessage(ctx, id, phone.FromChatID(p.ChatID), store.Message{
-		Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: ts,
+		Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: ts, Source: p.Source,
 	})
 	if err != nil {
 		slog.Warn("gagal mencatat pesan keluar", "error", err)
@@ -594,19 +649,34 @@ func randomCode() (string, error) {
 
 // ---- Webhook ----
 
-// HandleEvent mencatat pesan dari webhook WAHA ke database.
+// HandleEvent mencatat pesan dari webhook WAHA ke database, beserta jejak
+// webhook-nya untuk monitoring.
 func (a *App) HandleEvent(ctx context.Context, server string, ev waha.Event) error {
+	customer, err := a.handleEvent(ctx, server, ev)
+	msg := ""
+	if err != nil {
+		msg = short(err.Error(), 200)
+	}
+	if e := a.Store.SawWebhook(context.WithoutCancel(ctx), server, ev.Session, customer, msg, a.now()); e != nil {
+		slog.Warn("jejak webhook gagal dicatat", "server", server, "session", ev.Session, "error", e)
+	}
+	return err
+}
+
+// handleEvent: customer = pesan pribadi dari pelanggan.
+func (a *App) handleEvent(ctx context.Context, server string, ev waha.Event) (customer bool, err error) {
 	if ev.Event != "message.any" && ev.Event != "message" {
-		return nil
+		return false, nil
 	}
 	var m waha.Message
 	if err := json.Unmarshal(ev.Payload, &m); err != nil {
-		return fmt.Errorf("payload pesan tidak terbaca: %w", err)
+		return false, fmt.Errorf("payload pesan tidak terbaca: %w", err)
 	}
 	chatID := m.ChatID()
 	if strings.HasSuffix(chatID, "@g.us") || chatID == "status@broadcast" || strings.HasSuffix(chatID, "@newsletter") {
-		return nil
+		return false, nil
 	}
+	customer = !m.FromMe
 	ts := m.Timestamp
 	if ts == 0 {
 		ts = a.now().Unix()
@@ -616,18 +686,25 @@ func (a *App) HandleEvent(ctx context.Context, server string, ev waha.Event) err
 		// WhatsApp menyembunyikan nomor di balik @lid; tanya WAHA nomornya
 		// supaya pesan tetap bisa dicocokkan ke leads.
 		if _, c, err := a.Client(server); err == nil {
-			if pn, err := c.PNByLID(ctx, ev.Session, chatID); err == nil {
-				num = phone.FromChatID(pn)
-			}
+			num = a.chatPhone(ctx, c, server, ev.Session, chatID)
 		}
 	}
 	// Webhook yang terlambat untuk chat yang sudah dihapus tidak dicatat lagi.
 	deleted, err := a.Store.ChatDeletedAt(ctx, server, ev.Session, chatID, num)
 	if err != nil || ts <= deleted {
-		return err
+		return customer, err
 	}
-	_, err = a.Store.RecordMessage(ctx, m.ID, num, store.Message{
-		Server: server, Session: ev.Session, ChatID: chatID, FromMe: m.FromMe, Body: m.Body, TS: ts,
-	})
-	return err
+	rec := store.Message{Server: server, Session: ev.Session, ChatID: chatID, FromMe: m.FromMe, Body: m.Body, TS: ts}
+	if m.FromMe && m.Source == "app" {
+		rec.Source = store.SourceExternal
+	}
+	lead, err := a.Store.RecordMessage(ctx, m.ID, num, rec)
+	if err != nil {
+		return customer, err
+	}
+	if m.FromMe {
+		a.humanReplied(ctx, m.ID, rec, num)
+		return customer, nil
+	}
+	return customer, a.queueReply(ctx, m, rec, num, lead)
 }

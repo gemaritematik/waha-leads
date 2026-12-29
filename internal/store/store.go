@@ -173,7 +173,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + quickReplySchema + deletedChatSchema); err != nil {
+	if _, err := db.Exec(schema + quickReplySchema + deletedChatSchema + followUpSchema + insightSchema + autoReplySchema + monitorSchema + sourceSchema + traceSchema); err != nil {
 		return nil, fmt.Errorf("migrasi database: %w", err)
 	}
 	if err := migrateLeadAccount(db); err != nil {
@@ -184,6 +184,21 @@ func Open(path string) (*Store, error) {
 	}
 	if err := migrateOptOuts(db); err != nil {
 		return nil, fmt.Errorf("migrasi kontak STOP: %w", err)
+	}
+	if err := migrateAIPrice(db); err != nil {
+		return nil, fmt.Errorf("migrasi harga AI: %w", err)
+	}
+	if err := migrateFollowUps(db); err != nil {
+		return nil, fmt.Errorf("migrasi draft follow up: %w", err)
+	}
+	if err := migrateSources(db, time.Now()); err != nil {
+		return nil, fmt.Errorf("migrasi asal pesan: %w", err)
+	}
+	if err := migrateQuote(db); err != nil {
+		return nil, fmt.Errorf("migrasi kutipan balasan: %w", err)
+	}
+	if err := dropLocalCopies(db); err != nil {
+		return nil, fmt.Errorf("rapikan pesan dobel: %w", err)
 	}
 	return &Store{db: db}, nil
 }
@@ -232,6 +247,90 @@ func migrateMessageKey(db *sql.DB) error {
 CREATE INDEX IF NOT EXISTS messages_key ON messages(server, session, msg_key);
 CREATE INDEX IF NOT EXISTS messages_orphan ON messages(chat_id) WHERE lead_id IS NULL;`); err != nil {
 		return err
+	}
+	return tx.Commit()
+}
+
+// LocalID: awalan ID buatan sendiri, untuk kiriman yang ID WAHA-nya tidak
+// terbaca. LocalWindow: selisih detik terjauh dengan catatan aslinya.
+const (
+	LocalID     = "lokal-"
+	LocalWindow = 600
+)
+
+// dropLocalCopies membuang catatan ber-ID buatan sendiri yang pesan aslinya
+// juga tercatat (dari webhook atau riwayat WAHA), satu untuk satu. Yang tidak
+// punya pasangan dibiarkan.
+func dropLocalCopies(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Sekali saja: diulang, kiriman kembar yang sungguhan bisa ikut terbuang.
+	r, err := tx.Exec(`INSERT INTO settings (key, value) VALUES ('pesan_dobel_dirapikan', '1') ON CONFLICT DO NOTHING`)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return nil
+	}
+	rows, err := tx.Query(`SELECT id, msg_key, message_source FROM messages WHERE from_me = 1 AND msg_key LIKE 'lokal-%' AND trim(body) != '' ORDER BY ts, id`)
+	if err != nil {
+		return err
+	}
+	var list [][3]string
+	for rows.Next() {
+		var r [3]string
+		if err := rows.Scan(&r[0], &r[1], &r[2]); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	used := map[string]bool{}
+	for _, r := range list {
+		twins, err := tx.Query(`SELECT m.id, m.msg_key FROM messages m JOIN messages o ON o.id = ? WHERE m.server = o.server AND m.session = o.session AND m.from_me = 1
+			AND m.msg_key NOT LIKE 'lokal-%' AND trim(m.body) = trim(o.body) AND abs(m.ts - o.ts) <= ? AND (m.lead_id = o.lead_id OR m.chat_id = o.chat_id)
+			ORDER BY abs(m.ts - o.ts), m.id`, r[0], LocalWindow)
+		if err != nil {
+			return err
+		}
+		var id, key string
+		for twins.Next() {
+			var i, k string
+			if err := twins.Scan(&i, &k); err != nil {
+				twins.Close()
+				return err
+			}
+			if id == "" && !used[i] {
+				id, key = i, k
+			}
+		}
+		twins.Close()
+		if err := twins.Err(); err != nil {
+			return err
+		}
+		if id == "" {
+			continue
+		}
+		used[id] = true
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`UPDATE messages SET message_source = ? WHERE id = ? AND message_source IN ('', 'unknown') AND ? != ''`, []any{r[2], id, r[2]}},
+			{`UPDATE attachments SET msg_key = ? WHERE msg_key = ?`, []any{key, r[1]}},
+			{`DELETE FROM messages WHERE id = ?`, []any{r[0]}},
+		} {
+			if _, err := tx.Exec(q.sql, q.args...); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit()
 }
@@ -686,6 +785,9 @@ type Message struct {
 	File *Attachment `json:"file,omitempty"`
 	// Key: bagian unik ID pesan WAHA, untuk membuang pesan dobel.
 	Key string `json:"-"`
+	// Source: asal pesan keluar (lihat SourceManualCS dst.). Saat mencatat, ini
+	// petunjuk dari pemanggil; catatan kiriman sendiri tetap menang.
+	Source string `json:"message_source,omitempty"`
 }
 
 // RecordMessage menyimpan pesan dari webhook dan memperbarui leads yang
@@ -701,7 +803,7 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 	defer tx.Rollback()
 
 	key := waha.MessageKey(wahaID)
-	var known bool
+	var known, upgraded bool
 	var oldID string
 	var oldLead sql.NullInt64
 	err = tx.QueryRowContext(ctx, `SELECT id, lead_id FROM messages
@@ -713,10 +815,31 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 		return nil, err
 	}
 
+	m.Key = key
+	if !m.FromMe {
+		m.Source = ""
+	} else if m.Source, err = classify(ctx, tx, phone, m); err != nil {
+		return nil, err
+	}
+	if known && m.Source != "" && m.Source != SourceUnknown {
+		// Tadinya tercatat dari riwayat, yang tidak menyebut pengirimnya.
+		if r, err := tx.ExecContext(ctx, `UPDATE messages SET message_source = ? WHERE id = ? AND message_source IN ('', 'unknown')`, m.Source, oldID); err != nil {
+			return nil, err
+		} else if n, _ := r.RowsAffected(); n > 0 {
+			upgraded = true
+		}
+	}
+
 	var leadID sql.NullInt64
 	if phone != "" {
-		if !m.FromMe && IsStop(m.Body) {
-			if err := recordOptOut(ctx, tx, phone, m.TS); err != nil {
+		switch {
+		case m.FromMe:
+		case IsOptOut(m.Body):
+			if err := recordOptOut(ctx, tx, phone, m.Body, m.TS); err != nil {
+				return nil, err
+			}
+		case MaybeOptOut(m.Body) && (!known || !oldLead.Valid): // riwayat yang dibaca ulang tidak menahan lagi
+			if err := holdOptOut(ctx, tx, phone, m.Body, m.TS); err != nil {
 				return nil, err
 			}
 		}
@@ -741,6 +864,11 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 			leadID = sql.NullInt64{Int64: id, Valid: true}
 		}
 		if known && leadID.Valid && oldLead == leadID {
+			if upgraded {
+				if err := tx.Commit(); err != nil {
+					return nil, err
+				}
+			}
 			tx.Rollback() // hanya ada satu koneksi database
 			return s.GetLead(ctx, leadID.Int64)
 		}
@@ -767,9 +895,9 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 	case known && !leadID.Valid:
 		// Nomornya kali ini tidak terbaca, tapi pesannya sudah ada di leads-nya.
 	default:
-		_, err = tx.ExecContext(ctx, `INSERT INTO messages (id, lead_id, server, session, chat_id, from_me, body, ts, msg_key)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
-			m.Server+"|"+m.Session+"|"+wahaID, leadID, m.Server, m.Session, m.ChatID, m.FromMe, m.Body, m.TS, key)
+		_, err = tx.ExecContext(ctx, `INSERT INTO messages (id, lead_id, server, session, chat_id, from_me, body, ts, msg_key, message_source)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+			m.Server+"|"+m.Session+"|"+wahaID, leadID, m.Server, m.Session, m.ChatID, m.FromMe, m.Body, m.TS, key, m.Source)
 	}
 	if err != nil {
 		return nil, err
@@ -785,7 +913,7 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 
 // LeadMessages: pesan terakhir sebuah leads, urut lama ke baru.
 func (s *Store) LeadMessages(ctx context.Context, leadID int64, limit int) ([]Message, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, server, session, chat_id, from_me, body, ts FROM
+	rows, err := s.db.QueryContext(ctx, `SELECT id, server, session, chat_id, from_me, body, ts, message_source FROM
 		(SELECT * FROM messages WHERE lead_id = ? ORDER BY ts DESC LIMIT ?) ORDER BY ts`, leadID, limit)
 	if err != nil {
 		return nil, err
@@ -798,7 +926,7 @@ func (s *Store) LeadMessages(ctx context.Context, leadID int64, limit int) ([]Me
 			m  Message
 			id string
 		)
-		if err := rows.Scan(&id, &m.Server, &m.Session, &m.ChatID, &m.FromMe, &m.Body, &m.TS); err != nil {
+		if err := rows.Scan(&id, &m.Server, &m.Session, &m.ChatID, &m.FromMe, &m.Body, &m.TS, &m.Source); err != nil {
 			return nil, err
 		}
 		// id = "server|session|idWAHA"
