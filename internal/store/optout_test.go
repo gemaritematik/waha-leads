@@ -162,23 +162,33 @@ func TestMigrasiStop(t *testing.T) {
 }
 
 func TestIsOptOut(t *testing.T) {
-	for body, want := range map[string]bool{
-		"STOP": true, "stop ya kak": true, "Tolong jangan chat saya lagi": true, "jangan hubungi nomor ini lagi": true, "ga usah wa lagi": true,
-		"berhenti kirim promo": true, "hapus nomor saya": true, "Unsubscribe": true, "tidak perlu menghubungi saya lagi": true,
-		"jangan lupa chat lagi ya": false, "jangan kirim sekarang, nanti saja": false, "nanti chat lagi ya kak": false,
-		"anak saya berhenti les": false, "hapus pesan tadi ya": false, "boleh kirim lagi brosurnya?": false, "bus stop dekat mana?": false,
-	} {
-		if IsOptOut(body) != want {
-			t.Errorf("%q harusnya %v", body, want)
-		}
-	}
-}
+	const no, maybe, yes = 0, 1, 2
+	for body, want := range map[string]int{
+		"STOP": yes, "stop ya kak": yes, "🙏 Stop!!": yes, "Tolong jangan chat saya lagi": yes, "jangan hubungi nomor ini lagi": yes, "ga usah wa lagi": yes,
+		"berhenti kirim promo": yes, "hapus nomor saya": yes, "Unsubscribe": yes, "tidak perlu menghubungi saya lagi": yes,
+		"stop, jangan hubungi saya lagi ya": yes, "Stop kirim pesan ke saya": yes, "gak usah kirim promo lagi kak, makasih": yes,
 
-func TestIsStop(t *testing.T) {
-	for body, want := range map[string]bool{"STOP": true, "Stop 🙏": true, "  stop ya kak": true, "STOP...\n🙏": true,
-		"non stop": false, "stopwatch": false, "jangan stop dulu": false} {
-		if IsStop(body) != want {
-			t.Errorf("IsStop(%q) != %v", body, want)
+		"Gak usah kirim brosur lagi kak, saya mau daftar":                  maybe,
+		"tidak perlu kirim foto lagi, sudah jelas. Saya transfer sekarang": maybe,
+		"Jangan chat malam lagi ya kak, siang saja":                        maybe,
+		"hapus nomor ini ya, ganti ke nomor istri saya":                    maybe,
+		"ga usah wa ke nomor lama lagi, pakai nomor ini aja":               maybe,
+		"Stop dulu di kelas 5 ya kak, lanjut bulan depan":                  maybe,
+		"STOP saya terganggu":                                              maybe,
+		"Jangan hubungi saya lagi, saya sudah daftar di tempat lain":       maybe,
+
+		"jangan lupa chat lagi ya": no, "jangan kirim sekarang, nanti saja": no, "nanti chat lagi ya kak": no,
+		"anak saya berhenti les": no, "hapus pesan tadi ya": no, "boleh kirim lagi brosurnya?": no, "bus stop dekat mana?": no,
+		"jangan stop dulu": no, "stopwatch": no, "": no, "ok kak": no,
+	} {
+		got := no
+		if IsOptOut(body) {
+			got = yes
+		} else if MaybeOptOut(body) {
+			got = maybe
+		}
+		if got != want {
+			t.Errorf("%q: %d, harusnya %d", body, got, want)
 		}
 	}
 }
@@ -203,5 +213,108 @@ func TestDatabaseLamaDenganRekap(t *testing.T) {
 	var n int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM recap_log`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("catatan lama: %d %v", n, err)
+	}
+}
+
+func optOutOf(t *testing.T, s *Store, phone string) *OptOutEntry {
+	t.Helper()
+	e, err := s.OptOutOf(context.Background(), phone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// Belum pasti: kiriman otomatis ditahan, dan orang yang memutuskan.
+func TestMungkinStop(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "t.db"))
+	const body = "Gak usah kirim brosur lagi kak, saya mau daftar"
+	record(t, s, "a", stopPhone, stopMsg(stopChat, body, 100))
+	if e := optOutOf(t, s, stopPhone); e == nil || !e.Review || e.Body != body {
+		t.Fatalf("harus menunggu diputuskan: %+v", e)
+	}
+	if out, _ := s.OptedOut(ctx, stopPhone); !out {
+		t.Fatal("kiriman otomatis harus tertahan")
+	}
+	// Diizinkan: riwayat yang dibaca ulang tidak menahannya lagi, STOP baru berlaku.
+	if err := s.AllowContact(ctx, stopPhone, time.Unix(200, 0)); err != nil {
+		t.Fatal(err)
+	}
+	record(t, s, "a", stopPhone, stopMsg(stopChat, body, 100))
+	record(t, s, "lama", stopPhone, stopMsg(stopChat, "STOP", 150))
+	if e := optOutOf(t, s, stopPhone); e != nil {
+		t.Fatalf("sudah diizinkan: %+v", e)
+	}
+	record(t, s, "b", stopPhone, stopMsg(stopChat, body, 300))
+	record(t, s, "c", stopPhone, stopMsg(stopChat, "STOP", 400))
+	if e := optOutOf(t, s, stopPhone); e == nil || e.Review || e.Body != "STOP" || isOpen(t, s, stopPhone) {
+		t.Fatalf("STOP baru harus pasti: %+v", e)
+	}
+	// Isi pesannya ikut terhapus bersama chatnya, permintaannya tidak.
+	if err := s.DeleteChat(ctx, "vps1", "nomor1", stopChat, stopPhone, time.Unix(500, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if e := optOutOf(t, s, stopPhone); e == nil || e.Review || e.Body != "" {
+		t.Fatalf("setelah hapus chat: %+v", e)
+	}
+	if err := s.AllowContact(ctx, "6289999", time.Unix(500, 0)); err != ErrNotFound {
+		t.Fatalf("nomor tanpa STOP: %v", err)
+	}
+
+	record(t, s, "d", "6282222", stopMsg("6282222@c.us", "Stop dulu ya, lanjut bulan depan", 100))
+	if err := s.ConfirmOptOut(ctx, "6282222"); err != nil {
+		t.Fatal(err)
+	}
+	if e := optOutOf(t, s, "6282222"); e == nil || e.Review {
+		t.Fatalf("setelah dipastikan: %+v", e)
+	}
+}
+
+// Dibatalkan lewat leads yang diimpor lagi: alasan lewatnya ikut hilang.
+func TestBatalkanStopHasilImpor(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "t.db"))
+	s.OptOut(ctx, stopPhone, 100)
+	if _, err := s.ImportLeads(ctx, []Lead{{Phone: stopPhone, Draft: "Halo"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AllowContact(ctx, stopPhone, time.Unix(200, 0)); err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.GetLeadByPhone(ctx, stopPhone)
+	if err != nil || l.AutoError != "" {
+		t.Fatalf("%+v %v", l, err)
+	}
+	draft := "Halo"
+	if _, err := s.UpdateLead(ctx, l.ID, LeadUpdate{Draft: &draft}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.CountQueued(ctx); n != 1 {
+		t.Errorf("antrian = %d, mau 1", n)
+	}
+}
+
+// Tabel dari versi yang memblokir semua pesan berawalan "stop".
+func TestMigrasiStopDinilaiUlang(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.db")
+	s := open(t, path)
+	record(t, s, "a", stopPhone, stopMsg(stopChat, "Stop dulu di kelas 5 ya kak, lanjut bulan depan", 100))
+	record(t, s, "b", "6282222", stopMsg("6282222@c.us", "STOP", 100))
+	record(t, s, "c", "6284444", stopMsg("6284444@c.us", "Jangan chat malam lagi ya kak", 100))
+	if _, err := s.db.Exec(`DROP TABLE opt_outs; CREATE TABLE opt_outs (phone TEXT PRIMARY KEY, stopped_at INTEGER NOT NULL);
+		INSERT INTO opt_outs VALUES ('6281111', 100), ('6282222', 100), ('6283333', 100)`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	open(t, path).Close()
+	s = open(t, path) // dibuka ulang: migrasi tidak boleh berjalan dua kali
+	for phone, review := range map[string]bool{stopPhone: true, "6282222": false, "6283333": false} {
+		if e := optOutOf(t, s, phone); e == nil || e.Review != review {
+			t.Errorf("%s: %+v, review harusnya %v", phone, e, review)
+		}
+	}
+	if e := optOutOf(t, s, "6284444"); e != nil {
+		t.Errorf("yang tidak diblokir versi lama tidak ikut: %+v", e)
 	}
 }

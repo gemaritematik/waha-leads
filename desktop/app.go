@@ -177,6 +177,8 @@ type LeadDetail struct {
 	Messages []Message `json:"messages"`
 	// SyncError: alasan riwayat dari WAHA gagal ditarik ("" = berhasil).
 	SyncError string `json:"sync_error"`
+	// OptOut: permintaan berhenti dari kontak ini (nil = tidak ada).
+	OptOut any `json:"opt_out"`
 }
 
 type LeadPatch struct {

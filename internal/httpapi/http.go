@@ -192,7 +192,12 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 			writeErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"lead": l, "messages": msgs, "sync_error": syncErr})
+		stop, err := a.Store.OptOutOf(r.Context(), l.Phone)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"lead": l, "messages": msgs, "sync_error": syncErr, "opt_out": stop})
 	}))
 	mux.Handle("PATCH /api/leads/{id}", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

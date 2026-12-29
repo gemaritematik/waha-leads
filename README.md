@@ -43,6 +43,8 @@ Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_num
 
 **Monitoring AI di MCP.** Semua endpoint, hanya baca: `system_status` (semua komponen sekaligus beserta masalah dan cara memperbaikinya), `webhook_status` (webhook dan pesan pelanggan terakhir per nomor), `queue_status` (isi antrean dan alasan tidak terkirim), `ai_usage_stats` (token, biaya, latency, error), dan `get_lead_ai_status` (kenapa AI tidak membalas satu orang). Tiap komponen punya `state`: `disabled`, `paused`, `error`, `enabled` (menyala tapi sedang tidak bekerja), `running` (berjalan, belum terbukti berhasil), atau `healthy`. API key, URL webhook, dan rahasia lain tidak pernah ditampilkan.
 
+**Persona yang sedang dipakai.** `save_persona` untuk persona yang dipakai mode kirim otomatis (auto balas atau auto follow up) juga butuh `confirm_code`, karena isi barunya langsung terkirim ke pelanggan.
+
 **Auto follow up di MCP.** Hanya di ChatGPT dan admin: `configure_followup`, `toggle_followup`, dan `test_followup` (simulasi, tidak mengirim). Selama mode otomatis menyala, tiap perubahan memakai `confirm_code` seperti auto balas, kecuali mematikan; begitu juga menyalakan saat masih ada draft yang sudah disetujui. `dry_run=true` di tool pengaturan auto balas dan auto follow up menampilkan sebelum dan sesudahnya tanpa mengubah apa pun. Menyetujui draft tetap di dashboard.
 
 **Intelijen leads di MCP.** Semua endpoint: `list_hot_leads` (skor dan alasannya, intent, saran), `get_lead_insight`, dan `ai_usage`. Hanya di ChatGPT dan admin: `analyze_lead`, `save_lead_memory`, dan `resolve_handover`. Hanya di admin: `audit_log`.
@@ -95,12 +97,21 @@ Di dashboard, halaman Chat: tombol lampiran, tarik-lepas, atau tempel. JPG, PNG,
 
 **File siap kirim.** Menu *File siap kirim* menyimpan file yang sering dipakai (brosur, price list). Pilih dari Chat lewat tombol *File tersimpan*, atau lewat MCP: `list_files`, lalu `send_message` dengan `file_id` (`text` jadi caption), pratinjau dulu dan kirim dengan `confirm_code`. Lewat MCP juga bisa menambah file dengan `upload_file` (`label`, lalu `url` atau `data_base64`): server mengunduh dari link `https` publik, termasuk link Google Drive yang aksesnya "siapa saja yang memiliki link". Alamat internal ditolak. `upload_file` juga menerima `data_base64` (base64 polos atau data URI, misalnya keluaran perintah `base64 gambar.png`) sebagai pengganti `url`; file yang rusak atau terpotong ditolak. Base64 diketik ke dalam pemanggilan tool oleh klien MCP, jadi praktis untuk skrip atau otomasi dan file kecil; gambar yang hanya dilampirkan di chat Claude tidak otomatis menjadi base64. Menghapus file hanya dari dashboard.
 
+## Kontak STOP
+
+- **Jelas minta berhenti** (seluruh pesannya, misalnya `STOP`, `stop ya kak`, `jangan hubungi saya lagi`, `hapus nomor saya`): nomornya tidak dikirimi auto kirim, auto follow up, atau auto balas lagi, juga setelah chat atau leads-nya dihapus.
+- **Belum pasti** (kata-katanya mirip, tapi ada isi lain, misalnya `gak usah kirim brosur lagi, saya mau daftar`): kiriman otomatis ditahan dan kontaknya masuk **Perlu diputuskan** di menu *Kontak STOP*. Kalau auto balas menyala, pesannya juga masuk *Perlu dijawab CS*. Leads-nya tetap ikut rekap.
+- **Batalkan** dari menu itu atau dari panel leads. Pesan lama tidak dihitung lagi; STOP yang baru tetap berlaku. Tercatat di audit log.
+- Saat pertama kali dibuka, nomor yang diblokir versi lama dinilai ulang dari pesannya. Yang belum pasti pindah ke *Perlu diputuskan*, bukan langsung dibuka.
+
+API (admin): `GET /api/opt-outs`, `POST /api/opt-outs/{phone}/allow` dan `/confirm`.
+
 ## Intelijen leads
 
 AI membaca maksud balasan leads, dan sistem menghitung skor 0-100 beserta alasannya. **Bawaannya mati**; nyalakan di menu *Intelijen leads*, atau analisis satu leads dari panelnya. Rancangan, daftar intent, poin skor, dan tahap berikutnya: [docs/ai-sales-engine.md](docs/ai-sales-engine.md).
 
 - Skor dihitung dengan aturan tetap; AI hanya membaca maksudnya. Jumlah poin alasan selalu sama dengan skornya.
-- Analisis tidak mengirim pesan dan tidak mengubah status leads. Satu-satunya tindakan otomatis: kontak yang jelas minta tidak dihubungi lagi dicatat STOP permanen. Kalau AI tidak yakin, leads itu masuk daftar **Perlu ditangani**.
+- Analisis tidak mengirim pesan dan tidak mengubah status leads. Satu-satunya tindakan otomatis: kontak yang jelas minta tidak dihubungi lagi dicatat STOP sampai dibatalkan di menu *Kontak STOP*. Kalau AI tidak yakin, leads itu masuk daftar **Perlu ditangani**.
 - Ingatan tentang kontak (ringkasan dan fakta) diperbarui tiap analisis, bisa diedit, dan dipakai saat menulis follow up.
 - Orang yang chat duluan tanpa pernah diimpor dilewati, karena bisa jadi chat pribadi.
 - Menu *Biaya AI & audit*: token, biaya, waktu, dan error tiap model, serta siapa mengubah apa. Biaya baru terhitung setelah harga token diisi di *Penyedia AI*. Catatan disimpan satu tahun; isi pesan dan API key tidak dicatat.

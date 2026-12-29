@@ -390,6 +390,60 @@ func (a *App) ConfigureReplyWithCode(ctx context.Context, ch ReplyChange, code s
 	return &ReplyPreview{Applied: true}, nil
 }
 
+// SavePersonaWithCode menyimpan persona yang sudah ada, untuk MCP. Kalau isinya
+// langsung dipakai mengirim tanpa ditinjau, perubahannya dipratinjau dulu dan
+// baru diterapkan dengan kodenya. Hasil pertama nil = tersimpan.
+func (a *App) SavePersonaWithCode(ctx context.Context, p store.Persona, code string) (*ReplyPreview, *store.Persona, error) {
+	a.replyMu.Lock()
+	defer a.replyMu.Unlock()
+	old, err := a.Store.GetPersona(ctx, p.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	p.UpdatedAt = old.UpdatedAt
+	effects, err := a.personaSends(ctx, p.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	prev, err := a.confirmChange("persona", old, p, code, false, len(effects) > 0 && *old != p, effects)
+	if err != nil || prev != nil {
+		return prev, nil, err
+	}
+	saved, err := a.Store.SavePersona(ctx, p)
+	return nil, saved, err
+}
+
+// PersonaSends: persona ini sedang dipakai mengirim tanpa ditinjau.
+func (a *App) PersonaSends(ctx context.Context, id int64) (bool, error) {
+	effects, err := a.personaSends(ctx, id)
+	return len(effects) > 0, err
+}
+
+func (a *App) personaSends(ctx context.Context, id int64) ([]string, error) {
+	out := []string{}
+	cfg, err := a.ReplyConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	numbers, err := a.Store.ReplyNumbers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range numbers {
+		if cfg.Enabled && armed(n) && n.PersonaID == id {
+			out = append(out, fmt.Sprintf("Isi barunya langsung dipakai auto balas di nomor %s/%s, terkirim TANPA ditinjau.", n.Server, n.Session))
+		}
+	}
+	follow, err := a.FollowUp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if follow.Enabled && follow.Auto && follow.PersonaID == id {
+		out = append(out, "Isi barunya langsung dipakai auto follow up, terkirim TANPA ditinjau.")
+	}
+	return out, nil
+}
+
 // replyInUse: ada nomor menyala yang memakai persona ini (0 = persona apa pun).
 func (a *App) replyInUse(ctx context.Context, persona int64) (bool, error) {
 	list, err := a.Store.ReplyNumbers(ctx)

@@ -10,6 +10,7 @@ import { addDays, formatDateTime, formatPhone, todayWIB } from "@/lib/utils";
 import { AttachmentView } from "./attachment";
 import { DELETE_LEADS_INFO, DeleteDialog } from "./delete-dialog";
 import { DraftBox } from "./draft-box";
+import { OptOutActions } from "./optout-actions";
 import { SendBox } from "./send-box";
 import { Button } from "./ui/button";
 import { Input, Label, NativeSelect, Textarea } from "./ui/input";
@@ -136,6 +137,15 @@ export function LeadPanel({
 
       {l && (
         <div className="flex-1 overflow-y-auto">
+          {detail.opt_out && (
+            <div className={"border-b border-line px-4 py-3 " + (detail.opt_out.review ? "bg-warn-soft" : "bg-danger-soft")}>
+              <p className="mb-2">
+                {detail.opt_out.review ? "Mungkin minta berhenti dihubungi. Kiriman otomatis ditahan." : "Minta berhenti (STOP). Tidak dikirimi pesan otomatis."}
+                {detail.opt_out.body && <span className="selectable text-ink-2"> “{detail.opt_out.body}”</span>}
+              </p>
+              <OptOutActions entry={detail.opt_out} onDone={() => setReload((n) => n + 1)} />
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3 border-b border-line px-4 py-3">
             <div>
               <Label htmlFor="status">Status</Label>

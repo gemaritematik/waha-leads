@@ -176,12 +176,13 @@ var replyBlock = `(CASE
 	WHEN COALESCE((SELECT n.enabled FROM auto_reply_numbers n WHERE n.server = j.server AND n.session = j.session), 0) = 0 THEN 'nomor_mati'
 	WHEN EXISTS (SELECT 1 FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact = ''
 		AND (p.until = -1 OR p.until > @now)) THEN 'nomor_dijeda'
-	WHEN j.contact IN (SELECT phone FROM opt_outs) THEN 'stop'
+	WHEN j.contact IN (SELECT phone FROM opt_outs WHERE review = 0) THEN 'stop'
 	WHEN ` + testMode + ` AND j.contact NOT LIKE '%@%' AND NOT ` + testContact + ` THEN 'mode_tes'
 	WHEN j.contact NOT LIKE '%@%' AND NOT ` + replyAudience + ` THEN 'bukan_leads'
 	WHEN EXISTS (SELECT 1 FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact IN (j.contact, j.chat_id)
 		AND (p.until = -1 OR p.until > @now)) THEN 'dijeda'
 	WHEN ` + lastHumanAt + ` > 0 THEN 'cs'
+	WHEN j.contact IN (SELECT phone FROM opt_outs) THEN 'cek_stop'
 	ELSE '' END)`
 
 // testMode: hanya nomor testing yang diproses. testContact: kontak j termasuk.
@@ -219,6 +220,7 @@ var ReplyBlocks = map[string]string{
 	"nomor_mati":   "Auto balas di nomor ini mati.",
 	"nomor_dijeda": "Auto balas di nomor ini dijeda.",
 	"stop":         "Kontak minta tidak dihubungi lagi.",
+	"cek_stop":     "Mungkin minta berhenti dihubungi. Baca chatnya, lalu putuskan di menu Kontak STOP.",
 	"bukan_leads":  "Bukan leads; pengaturan nomor ini hanya membalas leads.",
 	"dijeda":       "Auto balas untuk kontak ini dijeda.",
 	"cs":           "CS baru saja membalas chat ini.",
@@ -338,6 +340,12 @@ func (s *Store) QueueReply(ctx context.Context, in Incoming, now time.Time) (str
 		}
 		return why, errors.Join(traceIncoming(ctx, tx, in, 0, why, now), tx.Commit())
 	}
+	if why == "cek_stop" {
+		// Belum pasti minta berhenti: pesannya tidak boleh hilang, jadi orang yang menjawab.
+		if err := handOver(ctx, tx, in, ReplyBlocks[why], now); err != nil {
+			return "", err
+		}
+	}
 	if why != "" {
 		// Saat fiturnya mati, chat tidak dijejaki satu per satu.
 		if why == "mati" || why == "nomor_mati" {
@@ -399,6 +407,30 @@ func (s *Store) QueueReply(ctx context.Context, in Incoming, now time.Time) (str
 		return "", err
 	}
 	return "", tx.Commit()
+}
+
+// handOver mencatat satu pesan langsung ke daftar yang perlu dijawab CS,
+// menggantikan yang belum terkirim dan yang lebih lama dari kontak itu.
+func handOver(ctx context.Context, tx *sql.Tx, in Incoming, reason string, now time.Time) error {
+	if _, err := closeReplies(ctx, tx, in.Server, in.Session, in.Contact, in.ChatID, ReplyHandover, reason, now); err != nil {
+		return err
+	}
+	r, err := tx.ExecContext(ctx, `INSERT INTO auto_replies (server, session, chat_id, contact, lead_id, first_key, first_ts, last_ts, incoming, due_at, deadline, status, reason, created_at, updated_at, quote_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, substr(?, 1, 2000), ?, ?, 'handover', ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		in.Server, in.Session, in.ChatID, in.Contact, nullID(in.LeadID), waha.MessageKey(in.WahaID), in.TS, in.TS, in.Body, now.Unix(), now.Unix(), reason, now.Unix(), now.Unix(), in.WahaID)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return nil // webhook yang sama datang lagi
+	}
+	id, err := r.LastInsertId()
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE auto_replies SET handled = 1 WHERE status = 'handover' AND handled = 0 AND server = ? AND session = ? AND contact = ? AND id < ?`,
+		in.Server, in.Session, in.Contact, id)
+	return err
 }
 
 // traceIncoming mencatat tahap-tahap sampai antrean. why = kode penghalangnya.
@@ -679,7 +711,7 @@ func (s *Store) ReplyHistory(ctx context.Context, f ReplyFilter, limit int) ([]R
 // SettleReplies merapikan yang masih terbuka: STOP membatalkan, dan yang siap
 // kirim kembali ke peninjauan kalau modenya bukan lagi kirim otomatis.
 func (s *Store) SettleReplies(ctx context.Context, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE auto_replies SET status = 'discarded', reason = ?, updated_at = ? WHERE status IN `+replyOpen+` AND contact IN (SELECT phone FROM opt_outs)`,
+	_, err := s.db.ExecContext(ctx, `UPDATE auto_replies SET status = 'discarded', reason = ?, updated_at = ? WHERE status IN `+replyOpen+` AND contact IN (SELECT phone FROM opt_outs WHERE review = 0)`,
 		ReplyBlocks["stop"], now.Unix())
 	if err != nil {
 		return err
@@ -914,8 +946,8 @@ func (s *Store) PurgeReplies(ctx context.Context, now time.Time, keep time.Durat
 // simulasi.
 func (s *Store) ReplyContactBlocks(ctx context.Context, n ReplyNumber, l *Lead, now time.Time) ([]string, error) {
 	out := []string{}
-	var stop, leads, tests, paused, human, number bool
-	err := s.db.QueryRowContext(ctx, `SELECT j.contact IN (SELECT phone FROM opt_outs),
+	var stop, check, leads, tests, paused, human, number bool
+	err := s.db.QueryRowContext(ctx, `SELECT j.contact IN (SELECT phone FROM opt_outs WHERE review = 0), j.contact IN (SELECT phone FROM opt_outs WHERE review = 1),
 		@audience = 'semua' OR (`+testMode+` AND `+testContact+`) OR EXISTS (SELECT 1 FROM leads l WHERE l.id = j.lead_id AND (l.source != 'whatsapp_masuk' OR l.status IN ('minat','deal'))),
 		`+testMode+` AND NOT `+testContact+`,
 		EXISTS (SELECT 1 FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact = j.contact AND (p.until = -1 OR p.until > @now)),
@@ -923,11 +955,11 @@ func (s *Store) ReplyContactBlocks(ctx context.Context, n ReplyNumber, l *Lead, 
 		EXISTS (SELECT 1 FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact = '' AND (p.until = -1 OR p.until > @now))
 		FROM (SELECT @server AS server, @session AS session, @contact AS contact, @contact || '@c.us' AS chat_id, @lead AS lead_id) j`,
 		sql.Named("audience", n.Audience), sql.Named("server", n.Server), sql.Named("session", n.Session), sql.Named("contact", l.Phone),
-		sql.Named("lead", l.ID), sql.Named("now", now.Unix())).Scan(&stop, &leads, &tests, &paused, &human, &number)
+		sql.Named("lead", l.ID), sql.Named("now", now.Unix())).Scan(&stop, &check, &leads, &tests, &paused, &human, &number)
 	for _, b := range []struct {
 		on   bool
 		code string
-	}{{number, "nomor_dijeda"}, {paused, "dijeda"}, {human && !paused, "cs"}, {stop, "stop"}, {tests, "mode_tes"}, {!leads && !tests, "bukan_leads"}} {
+	}{{number, "nomor_dijeda"}, {paused, "dijeda"}, {human && !paused, "cs"}, {stop, "stop"}, {check, "cek_stop"}, {tests, "mode_tes"}, {!leads && !tests, "bukan_leads"}} {
 		if b.on {
 			out = append(out, b.code)
 		}
