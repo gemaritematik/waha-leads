@@ -425,6 +425,7 @@ let chatgptConnections = [
   { id: "g1", name: "ChatGPT", created_at: Math.floor(Date.now() / 1000) - 2 * 86400, last_used_at: Math.floor(Date.now() / 1000) - 600 },
 ];
 
+const answerTried = new Set<number>();
 const mockHandler = (r: HandlerRef): Handler => {
   const l = leads.find((x) => x.id === r.lead_id);
   const session = r.session || l?.wa_session || "";
@@ -794,7 +795,8 @@ export const mockApi: Api = {
     const room = mockRoom(session, l.phone + "@c.us");
     const last = room[room.length - 1];
     if (last.from_me) throw "tidak ada pesan pelanggan yang belum dijawab";
-    if (last.body.includes("harga") || l.name.startsWith("English Corner")) return { reply_id: 0, queued: false, incoming: last.body, reply: "", result: "AI tidak tahu jawabannya." };
+    // Contoh AI yang tidak tahu jawabannya: selalu untuk harga, sekali untuk English Corner.
+    if (last.body.includes("harga") || (l.name.startsWith("English Corner") && !answerTried.has(l.id) && answerTried.add(l.id))) return { reply_id: 0, queued: false, incoming: last.body, reply: "", result: "AI tidak tahu jawabannya." };
     const reply = "Terima kasih sudah membalas, Kak. Boleh tahu, saat ini paling butuh bantuan di bagian apa?";
     if (!code) return { reply_id: 0, queued: false, incoming: last.body, reply, result: "siap", confirm_code: "contoh" };
     room.push({ id: `ai${l.id}-${room.length}`, from_me: true, body: reply, ts: Math.floor(Date.now() / 1000), has_media: false, quote: { body: last.body, from: "contact" } });
