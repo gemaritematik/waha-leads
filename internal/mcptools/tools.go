@@ -1,9 +1,9 @@
 // Package mcptools mendaftarkan tools MCP.
 //
 // Ada tiga server MCP:
-//   - harian (/mcp): chat, leads, auto kirim, rekap, dan melihat fitur AI; 30 tools.
-//   - admin (/mcp/admin): tools harian + 18 tools kelola sesi, AI, auto balas, dan audit.
-//   - ChatGPT (/mcp/chatgpt): tools harian + 6 tools kelola sesi, 9 tools AI dan auto balas, + widget QR login.
+//   - harian (/mcp): chat, leads, auto kirim, memantau, dan melihat fitur AI; 33 tools.
+//   - admin (/mcp/admin): tools harian + 22 tools kelola sesi, AI, auto balas, dan audit.
+//   - ChatGPT (/mcp/chatgpt): tools harian + 6 tools kelola sesi, 13 tools AI, auto balas, auto follow up, dan template, + widget QR login.
 package mcptools
 
 import (
@@ -126,7 +126,6 @@ func newServer(a *app.App, name, extra, actor string) *server.MCPServer {
 	s = server.NewMCPServer(name, "1.0.0+"+revision, server.WithToolCapabilities(false), server.WithInstructions(instr+extra), server.WithToolHandlerMiddleware(audit))
 	registerDaily(s, a)
 	registerAutoSendDaily(s, a)
-	registerRecap(s, a)
 	registerAI(s, a)
 	registerInsight(s, a)
 	registerAutoReply(s, a)
