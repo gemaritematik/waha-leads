@@ -257,9 +257,12 @@ func (a *App) SetChatStore(ctx context.Context, server, session string, enabled,
 // DeleteSession menghapus sesi dari WAHA. Leads dan chat tercatat tetap ada.
 func (a *App) DeleteSession(ctx context.Context, server, session string) error {
 	defer a.resetInbox()
-	_, c, err := a.Client(server)
+	server, c, err := a.Client(server)
 	if err != nil {
 		return err
 	}
-	return c.DeleteSession(ctx, session)
+	if err := c.DeleteSession(ctx, session); err != nil {
+		return err
+	}
+	return a.forgetReplyNumber(ctx, server, session)
 }

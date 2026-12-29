@@ -73,7 +73,7 @@ def main() -> int:
             row(page, "Rumah Belajar Nusa").click()
             expect(page.locator("aside").get_by_text("Rumah Belajar Nusa")).to_be_visible()
             page.select_option("#status", "deal")
-            expect(row(page, "Rumah Belajar Nusa").locator("td").nth(7)).to_have_text("Closing")
+            expect(row(page, "Rumah Belajar Nusa").locator("td").nth(8)).to_have_text("Closing")
             expect(tab(page, "Belum dichat")).to_have_text(re.compile(rf"{belum - 1}$"))
             expect(tab(page, "Closing")).to_have_text(re.compile(rf"{closing + 1}$"))
 
@@ -103,7 +103,7 @@ def main() -> int:
             tomorrow = datetime.now(WIB) + timedelta(days=1)
             page.get_by_role("button", name="Besok").click()
             expect(page.locator("#fu")).to_have_value(tomorrow.strftime("%Y-%m-%d"))
-            cell = row(page, "Rumah Belajar Nusa").locator("td").nth(8)
+            cell = row(page, "Rumah Belajar Nusa").locator("td").nth(9)
             expect(cell).to_contain_text(str(tomorrow.day))
             page.get_by_role("button", name="Hapus jadwal").click()
             expect(page.locator("#fu")).to_have_value("")
@@ -133,7 +133,7 @@ def main() -> int:
             rows = page.locator("tbody tr")
             expect(rows).to_have_count(n)
             for i in range(n):
-                expect(rows.nth(i).locator("td").nth(7)).to_have_text("Minat")
+                expect(rows.nth(i).locator("td").nth(8)).to_have_text("Minat")
             tab(page, "Semua").click()
             expect(rows).to_have_count(tab_count(page, "Semua"))
 
@@ -282,6 +282,22 @@ def main() -> int:
 
         check("chatgpt: URL tampil, putuskan sambungan", chatgpt)
 
+        # ---- Kutipan ----
+        def chat_quote():
+            page.locator("aside nav").get_by_text("Chat", exact=True).click()
+            page.get_by_role("tab", name=re.compile("^Leads")).click()
+            page.locator("[data-chat]").filter(has_text="Kursus Akuntansi Teliti").click()
+            theirs = page.locator("[data-from=contact] [data-quote]").first
+            ours = page.locator("[data-from=me] [data-quote]").first
+            expect(theirs).to_contain_text("Kamu")
+            expect(ours).to_contain_text("Iya kak, boleh.")
+            for q in (theirs, ours):
+                box = q.bounding_box()
+                outer = q.locator("xpath=..").bounding_box()
+                assert box["x"] >= outer["x"] and box["x"] + box["width"] <= outer["x"] + outer["width"], (box, outer)
+
+        check("chat: kutipan tampil di kedua arah", chat_quote)
+
         # ---- Media di chat ----
         def chat_media():
             page.locator("aside nav").get_by_text("Chat", exact=True).click()
@@ -353,6 +369,135 @@ def main() -> int:
             expect(page.get_by_role("button", name="Nyalakan")).to_be_visible()
 
         check("auto follow up: tinjau draft, ubah aturan, nyalakan, matikan", auto_follow_up)
+
+        # ---- Auto balas ----
+        def auto_reply():
+            page.locator("aside nav").get_by_text("Auto balas", exact=True).click()
+            expect(page.get_by_role("heading", name="Perlu dijawab CS (2)")).to_be_visible()
+            expect(page.get_by_text("Menawar harga.").first).to_be_visible()
+            page.get_by_role("button", name="Tandai selesai").last.click()
+            expect(page.get_by_role("heading", name="Perlu dijawab CS (1)")).to_be_visible()
+            page.get_by_role("button", name="Pakai teks AI").click()
+            page.get_by_label("Isi balasan").fill("Halo Dimas, bisa ya.")
+            page.get_by_role("dialog").get_by_role("button", name="Kirim").click()
+            expect(page.get_by_role("heading", name=re.compile("Perlu dijawab CS"))).to_have_count(0)
+            expect(page.locator("tbody tr").filter(has_text="Halo Dimas, bisa ya.")).to_contain_text("Terkirim")
+            page.get_by_role("button", name="Buang").click()
+            expect(page.get_by_role("heading", name=re.compile("Draft menunggu"))).to_have_count(0)
+
+            # Menyalakan mode tinjau langsung; mode otomatis minta persetujuan dulu.
+            page.locator("header").get_by_role("button", name="Nyalakan").click()
+            expect(page.get_by_text("● Berjalan")).to_be_visible()
+            nomor1, dlg = page.locator("tr[data-number=nomor1]"), page.get_by_role("dialog")
+            nomor1.get_by_role("button", name="Atur").click()
+            page.select_option("#ar-audience", "semua")
+            expect(dlg.get_by_text("Chat pribadi keluarga")).to_be_visible()
+            page.select_option("#ar-mode", "auto")
+            dlg.get_by_role("button", name="Simpan").click()
+            expect(dlg.get_by_text("SEMUA orang yang chat")).to_be_visible()
+            dlg.get_by_role("button", name="Batal").click()
+            expect(nomor1).to_contain_text("Tinjau dulu")
+            nomor1.get_by_role("button", name="Atur").click()
+            page.select_option("#ar-mode", "auto")
+            page.fill("#ar-delay", "30")
+            dlg.get_by_role("button", name="Simpan").click()
+            dlg.get_by_role("button", name="Aktifkan").click()
+            expect(nomor1).to_contain_text("Kirim otomatis")
+            expect(nomor1).to_contain_text("30 dtk")
+            # Nomor tanpa persona: diminta memilih dulu.
+            page.locator("tr[data-number=nomor2]").get_by_role("button", name="Nyalakan").click()
+            expect(dlg.locator("#ar-persona")).to_be_visible()
+            dlg.get_by_role("button", name="Batal").click()
+
+            page.fill("#ar-hour", "5")
+            page.get_by_role("button", name="Simpan pengaman").click()
+            expect(page.get_by_role("button", name="Simpan pengaman")).to_have_count(0)
+            expect(page.get_by_role("heading", name="Dijeda (1)")).to_be_visible()
+            page.get_by_role("button", name="Lanjutkan").click()
+            expect(page.get_by_role("heading", name=re.compile("Dijeda"))).to_have_count(0)
+            page.fill("#ar-try", "ada diskon?")
+            page.get_by_role("button", name="Coba", exact=True).click()
+            expect(page.locator("[data-try-result]")).to_contain_text("diserahkan ke CS")
+
+            # Mode testing: menambah nomor saat otomatis menyala minta persetujuan.
+            tes = page.get_by_role("button", name="Nyalakan mode testing")
+            expect(tes).to_be_disabled()
+            page.fill("#ar-test", "6281200000099")
+            tes.click()
+            dlg.get_by_role("button", name="Batal").click()
+            expect(tes).to_be_visible()
+            tes.click()
+            dlg.get_by_role("button", name="Aktifkan").click()
+            expect(page.get_by_text("Menyala, pelanggan lain tidak dibalas")).to_be_visible()
+            # Coba lagi: teksnya ditunjukkan dulu, baru dikirim.
+            page.locator("tbody tr").filter(has_text="gurunya siapa saja?").get_by_role("button", name="Coba lagi").click()
+            expect(dlg.get_by_text("Belum dikirim")).to_be_visible()
+            dlg.get_by_role("button", name="Kirim").click()
+            expect(page.locator("tbody tr").filter(has_text="gurunya siapa saja?")).to_contain_text("Terkirim")
+
+        check("auto balas: daftar CS, draft, konfirmasi otomatis, jeda, coba, mode testing, coba lagi", auto_reply)
+
+        def chat_reply_toggle():
+            page.locator("aside nav").get_by_text("Chat", exact=True).click()
+            page.get_by_role("tab", name=re.compile("^Leads")).click()
+            page.locator("[data-chat]").first.click()
+            room = page.get_by_role("radiogroup", name="Dipegang")
+            expect(room.get_by_role("radio", name="AI")).to_be_checked()
+            expect(page.locator("[data-chat]").first).to_contain_text("AI")
+            room.get_by_role("radio", name="CS").click()
+            expect(room.get_by_role("radio", name="CS")).to_be_checked()
+            expect(page.locator("[data-chat]").first).to_contain_text("CS")
+            room.get_by_role("radio", name="AI").click()
+            expect(room.get_by_role("radio", name="AI")).to_be_checked()
+            # Leads: kolom, tindakan massal, dan panel memakai keadaan yang sama.
+            page.locator("aside nav").get_by_text("Leads", exact=True).click()
+            held = page.locator("tbody tr").filter(has=page.get_by_text("AI", exact=True)).first
+            r = row(page, held.locator("td").nth(1).inner_text().strip())
+            expect(r).to_have_count(1)
+            r.get_by_role("checkbox").check()
+            page.get_by_role("button", name="Pegang CS").click()
+            expect(page.get_by_text("1 percakapan dipegang CS")).to_be_visible()
+            expect(r.locator("td").nth(2)).to_have_text("CS")
+            r.click()
+            panel = page.get_by_role("radiogroup", name="Dipegang")
+            expect(panel.get_by_role("radio", name="CS")).to_be_checked()
+            panel.get_by_role("radio", name="AI").click()
+            expect(r.locator("td").nth(2)).to_have_text("AI")
+            page.locator("aside nav").get_by_text("Auto balas", exact=True).click()
+            page.get_by_role("button", name="Matikan semua").click()
+            expect(page.locator("header").get_by_role("button", name="Nyalakan")).to_be_visible()
+
+        check("chat dan leads: siapa yang memegang, serahkan ke AI atau CS", chat_reply_toggle)
+
+        # ---- Intelijen leads, biaya AI, audit ----
+        def insights():
+            page.locator("aside nav").get_by_text("Intelijen leads", exact=True).click()
+            expect(row(page, "Ibu Rina")).to_contain_text("Perlu ditangani")
+            row(page, "Ibu Rina").get_by_role("button", name="Alasan").click()
+            dlg = page.get_by_role("dialog")
+            expect(dlg.get_by_text("Pernah membalas")).to_be_visible()
+            pts = [int(t) for t in dlg.locator("li span.tabular").all_inner_texts()]
+            assert sum(pts) == 78, pts
+            dlg.get_by_role("button", name="Ubah").click()
+            page.fill("#mem-facts", "Anak kelas 6\nPunya dua anak")
+            dlg.get_by_role("button", name="Simpan ingatan").click()
+            expect(dlg.get_by_text("Punya dua anak")).to_be_visible()
+            dlg.get_by_role("button", name="Sudah ditangani").click()
+            expect(dlg.get_by_text("Perlu ditangani orang")).to_have_count(0)
+            page.keyboard.press("Escape")
+            page.select_option("#in-filter", "human")
+            expect(page.get_by_text("Tidak ada yang cocok.")).to_be_visible()
+            page.get_by_role("button", name="Nyalakan").click()
+            expect(page.get_by_text("● Analisis menyala")).to_be_visible()
+
+        check("intelijen leads: alasan skor, ingatan, handover, nyalakan", insights)
+
+        def audit():
+            page.locator("aside nav").get_by_text("Biaya AI & audit", exact=True).click()
+            expect(page.get_by_text("14 permintaan belum terhitung")).to_be_visible()
+            expect(row(page, "send_message")).to_contain_text("ChatGPT")
+
+        check("biaya AI dan audit log", audit)
 
         # ---- Logout ----
         def logout():

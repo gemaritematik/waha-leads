@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -36,6 +37,9 @@ type AIProviderInfo struct {
 	Error     string `json:"error,omitempty"`
 	LatencyMS int64  `json:"latency_ms"`
 	CheckedAt int64  `json:"checked_at"`
+	// USD per 1 juta token; null = belum diisi.
+	PriceIn  *float64 `json:"price_in"`
+	PriceOut *float64 `json:"price_out"`
 }
 
 func (a *App) aiInfo(p store.AIProvider) AIProviderInfo {
@@ -47,7 +51,7 @@ func (a *App) aiInfo(p store.AIProvider) AIProviderInfo {
 	}
 	preset, _ := ai.Find(p.Kind)
 	out := AIProviderInfo{ID: p.ID, Name: p.Name, Kind: p.Kind, KindLabel: preset.Label, BaseURL: p.BaseURL, APIKeyHint: hint,
-		Model: p.Model, Main: p.Main, Status: "unknown", Error: p.Error, LatencyMS: p.LatencyMS, CheckedAt: p.CheckedAt}
+		Model: p.Model, Main: p.Main, Status: "unknown", Error: p.Error, LatencyMS: p.LatencyMS, CheckedAt: p.CheckedAt, PriceIn: p.PriceIn, PriceOut: p.PriceOut}
 	if p.Error != "" {
 		out.Status = "error"
 	} else if p.CheckedAt > 0 {
@@ -93,6 +97,9 @@ type AIInput struct {
 	BaseURL string  `json:"base_url"`
 	APIKey  *string `json:"api_key"`
 	Model   string  `json:"model"`
+	// USD per 1 juta token, untuk menghitung biaya. null = tidak diketahui.
+	PriceIn  *float64 `json:"price_in"`
+	PriceOut *float64 `json:"price_out"`
 	// Force: simpan walau tesnya gagal.
 	Force bool `json:"force"`
 }
@@ -103,7 +110,12 @@ func (a *App) resolveAI(ctx context.Context, in AIInput) (*store.AIProvider, err
 	if !ok {
 		return nil, errors.New("pilih penyedia AI dari daftar")
 	}
-	p := &store.AIProvider{ID: in.ID, Name: strings.TrimSpace(in.Name), Kind: in.Kind, BaseURL: preset.BaseURL, Model: strings.TrimSpace(in.Model)}
+	p := &store.AIProvider{ID: in.ID, Name: strings.TrimSpace(in.Name), Kind: in.Kind, BaseURL: preset.BaseURL, Model: strings.TrimSpace(in.Model), PriceIn: in.PriceIn, PriceOut: in.PriceOut}
+	for _, v := range []*float64{in.PriceIn, in.PriceOut} {
+		if v != nil && (*v < 0 || *v > 10000) {
+			return nil, errors.New("harga token tidak masuk akal; isi USD per 1 juta token")
+		}
+	}
 	if in.Kind == ai.Custom {
 		u, err := ai.CleanBaseURL(in.BaseURL)
 		if err != nil {
@@ -157,15 +169,39 @@ func (a *App) models(ctx context.Context, p *store.AIProvider) ([]string, error)
 	return c.Models(ctx)
 }
 
-// askAI meminta jawaban dan mencatat kesehatan penyedianya (kalau tersimpan).
-func (a *App) askAI(ctx context.Context, p *store.AIProvider, msgs []ai.Message) (string, time.Duration, error) {
+// aiCall: untuk apa AI dipanggil, dicatat di pemakaian AI.
+type aiCall struct {
+	Purpose string
+	LeadID  int64
+	JSON    bool
+	// Track menerima pemakaian tiap permintaan, juga yang gagal.
+	Track func(store.AIUsage)
+}
+
+// askAI meminta jawaban, lalu mencatat pemakaian dan kesehatan penyedianya
+// (kalau tersimpan).
+func (a *App) askAI(ctx context.Context, p *store.AIProvider, call aiCall, msgs []ai.Message) (string, time.Duration, error) {
 	c, err := a.aiClient(p)
 	if err != nil {
 		return "", 0, err
 	}
 	start := time.Now()
-	text, err := c.Chat(ctx, p.Model, msgs)
+	r, err := c.Chat(ctx, p.Model, msgs, call.JSON)
 	took := time.Since(start)
+	u := store.AIUsage{Purpose: call.Purpose, LeadID: call.LeadID, Provider: p.Name, Model: p.Model, TokensIn: r.TokensIn, TokensOut: r.TokensOut, Latency: took}
+	if err != nil {
+		u.Error = err.Error()
+	}
+	if p.PriceIn != nil && p.PriceOut != nil && r.TokensIn+r.TokensOut > 0 {
+		cost := (float64(r.TokensIn)**p.PriceIn + float64(r.TokensOut)**p.PriceOut) / 1e6
+		u.Cost = &cost
+	}
+	if call.Track != nil {
+		call.Track(u)
+	}
+	if lerr := a.Store.LogAIUsage(context.WithoutCancel(ctx), u, a.now()); lerr != nil {
+		slog.Error("pemakaian AI gagal dicatat", "error", lerr)
+	}
 	if p.ID > 0 && ctx.Err() != context.Canceled {
 		msg := ""
 		if err != nil {
@@ -175,14 +211,14 @@ func (a *App) askAI(ctx context.Context, p *store.AIProvider, msgs []ai.Message)
 			return "", took, herr
 		}
 	}
-	return text, took, err
+	return r.Text, took, err
 }
 
 // testAI: permintaan sekecil mungkin yang membuktikan key dan modelnya jalan.
 func (a *App) testAI(ctx context.Context, p *store.AIProvider) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	_, _, err := a.askAI(ctx, p, []ai.Message{{Role: "user", Content: "Balas dengan satu kata: siap"}})
+	_, _, err := a.askAI(ctx, p, aiCall{Purpose: usageTest}, []ai.Message{{Role: "user", Content: "Balas dengan satu kata: siap"}})
 	return err
 }
 
@@ -308,6 +344,9 @@ func (a *App) DeleteAI(ctx context.Context, id int64) error {
 			}
 			if cfg.Enabled {
 				return errors.New("penyedia ini dipakai auto follow up; matikan auto follow up dulu")
+			}
+			if on, err := a.replyInUse(ctx, 0); err != nil || on {
+				return errors.Join(err, errors.New("penyedia ini dipakai auto balas; matikan auto balas dulu"))
 			}
 		}
 	}

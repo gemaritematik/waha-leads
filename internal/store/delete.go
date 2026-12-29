@@ -43,6 +43,16 @@ func (s *Store) DeleteChat(ctx context.Context, server, session, chatID, phone s
 			return err
 		}
 	}
+	// Auto balas menyimpan potongan pesan dan balasannya.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM auto_replies WHERE server = ? AND session = ? AND status != 'sending' AND first_ts <= ? AND (chat_id = ? OR (? != '' AND contact = ?))`,
+		server, session, at.Unix(), chatID, phone, phone); err != nil {
+		return err
+	}
+	for _, t := range []string{"auto_reply_skips", "auto_reply_trace"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE server = ? AND session = ? AND contact IN (?, ?)`, server, session, chatID, phone); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE server = ? AND session = ? AND ts <= ?
 		AND (chat_id = ? OR (? != '' AND (chat_id IN (? || '@c.us', ? || '@s.whatsapp.net') OR lead_id = (SELECT id FROM leads WHERE phone = ?))))`,
 		server, session, at.Unix(), chatID, phone, phone, phone, phone); err != nil {
@@ -54,7 +64,7 @@ func (s *Store) DeleteChat(ctx context.Context, server, session, chatID, phone s
 // keepStop mencatat STOP di chat chatID sebagai milik phone.
 func keepStop(ctx context.Context, tx *sql.Tx, server, session, chatID, phone string) error {
 	rows, err := tx.QueryContext(ctx, `SELECT body, ts FROM messages
-		WHERE server = ? AND session = ? AND chat_id = ? AND from_me = 0 AND body LIKE '%stop%' ORDER BY ts`, server, session, chatID)
+		WHERE server = ? AND session = ? AND chat_id = ? AND from_me = 0 ORDER BY ts`, server, session, chatID)
 	if err != nil {
 		return err
 	}
@@ -65,7 +75,7 @@ func keepStop(ctx context.Context, tx *sql.Tx, server, session, chatID, phone st
 		if err := rows.Scan(&body, &ts); err != nil {
 			return err
 		}
-		if IsStop(body) {
+		if IsOptOut(body) {
 			rows.Close() // satu koneksi: tutup sebelum menulis
 			return recordOptOut(ctx, tx, phone, ts)
 		}
@@ -94,6 +104,11 @@ func (s *Store) DeleteLeads(ctx context.Context, ids []int64) (int, error) {
 	for _, id := range ids {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE lead_id = ?`, id); err != nil {
 			return 0, err
+		}
+		for _, t := range []string{"auto_reply_skips", "auto_reply_trace"} {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE contact = (SELECT phone FROM leads WHERE id = ?)`, id); err != nil {
+				return 0, err
+			}
 		}
 		r, err := tx.ExecContext(ctx, `DELETE FROM leads WHERE id = ?`, id)
 		if err != nil {

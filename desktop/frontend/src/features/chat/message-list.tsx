@@ -10,6 +10,7 @@ import { dayLabel, dayOf } from "./time";
 export function MessageList({
   messages,
   source,
+  contact,
   group = false,
   loading,
   error,
@@ -18,6 +19,8 @@ export function MessageList({
   messages: InboxMessage[];
   /** Chat yang dibuka, untuk mengambil media pesannya. */
   source: MediaSource;
+  /** Nama kontak, untuk kutipan. */
+  contact: string;
   /** Grup: tampilkan nama pengirim di awal tiap rangkaian pesannya. */
   group?: boolean;
   loading: boolean;
@@ -77,7 +80,7 @@ export function MessageList({
                 </span>
               </div>
             )}
-            <Bubble m={m} source={source} first={first} sender={group && first && !m.from_me ? senderName(m) : undefined} />
+            <Bubble m={m} source={source} first={first} contact={contact} sender={group && first && !m.from_me ? senderName(m) : undefined} />
           </div>
         );
       })}

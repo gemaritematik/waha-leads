@@ -3,10 +3,12 @@ package app
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/sodikinnaa/waha-leads/internal/config"
+	"github.com/sodikinnaa/waha-leads/internal/store"
 	"github.com/sodikinnaa/waha-leads/internal/waha"
 )
 
@@ -21,7 +23,12 @@ func TestKodeHapusSesiKedaluwarsa(t *testing.T) {
 	}))
 	defer srv.Close()
 	now := time.Now()
-	a := &App{Cfg: &config.Config{}, now: func() time.Time { return now }, names: []string{"vps1"},
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a := &App{Store: st, Cfg: &config.Config{}, now: func() time.Time { return now }, names: []string{"vps1"},
 		clients: map[string]*waha.Client{"vps1": waha.New(srv.URL, "")}}
 
 	for _, tc := range []struct {

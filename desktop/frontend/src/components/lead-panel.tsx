@@ -1,3 +1,5 @@
+import { HandlerSwitch } from "@/components/handler";
+import { LeadInsightView } from "@/components/lead-insight";
 import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, STATUSES, type Account, type Lead, type LeadDetail, type Status } from "@/lib/api";
@@ -187,6 +189,12 @@ export function LeadPanel({
                 </datalist>
               </form>
             </div>
+            {l.wa_session && !inChat && (
+              <div className="col-span-2">
+                <Label>Percakapan dipegang</Label>
+                <HandlerSwitch key={`${l.wa_server}/${l.wa_session}/${l.id}`} info target={{ server: l.wa_server, session: l.wa_session, lead_id: l.id }} />
+              </div>
+            )}
             <div className="col-span-2">
               <Label htmlFor="wa">Dipegang nomor WA</Label>
               <NativeSelect
@@ -228,6 +236,8 @@ export function LeadPanel({
               )}
             </div>
           </div>
+
+          <InsightSection key={l.id} id={l.id} />
 
           <div className="border-b border-line px-4 py-3">
             <Label htmlFor="note">Catatan</Label>
@@ -328,5 +338,20 @@ export function LeadPanel({
         }}
       />
     </aside>
+  );
+}
+
+/** Skor dan analisis AI; dimuat saat dibuka. */
+function InsightSection({ id }: { id: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="border-b border-line px-4 py-3" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer font-medium">Skor dan analisis AI</summary>
+      {open && (
+        <div className="mt-3">
+          <LeadInsightView id={id} />
+        </div>
+      )}
+    </details>
   );
 }

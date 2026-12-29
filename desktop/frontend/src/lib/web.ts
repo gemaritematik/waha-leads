@@ -10,6 +10,7 @@ const USER_KEY = "waha-leads.username";
 // Sama dengan konstanta di api.ts; ditulis ulang supaya tidak ada impor melingkar.
 const SESSION_EXPIRED = "SESSION_EXPIRED";
 const UNREACHABLE = "UNREACHABLE:";
+const CONFIRM_AUTO = "CONFIRM_AUTO:";
 
 // Rilis lama menyimpan token per tab: pindahkan supaya yang sedang masuk tidak
 // perlu login ulang.
@@ -58,7 +59,8 @@ async function request<T>(method: string, path: string, body?: unknown, auth = t
   }
   if (!resp.ok) {
     try {
-      const e = JSON.parse(raw) as { error?: string; unreachable?: boolean };
+      const e = JSON.parse(raw) as { error?: string; unreachable?: boolean; confirm_required?: boolean; effects?: string[] };
+      if (e.confirm_required) throw CONFIRM_AUTO + (e.effects ?? []).join("\n");
       if (e.error) throw e.unreachable ? UNREACHABLE + e.error : e.error;
     } catch (thrown) {
       if (typeof thrown === "string") throw thrown;
@@ -214,10 +216,30 @@ export const webApi: Api = {
   SavePersona: (p) => (p.id ? request("PUT", `/api/personas/${p.id}`, p) : request("POST", "/api/personas", p)),
   DeletePersona: (id) => request("DELETE", `/api/personas/${id}`),
   TryPersona: (p) => request("POST", "/api/persona-preview", p),
+  InsightStatus: () => request("GET", "/api/insights"),
+  SetInsightConfig: (cfg) => request("PUT", "/api/insights/config", cfg),
+  LeadInsight: (id) => request("GET", `/api/leads/${id}/insight`),
+  AnalyzeLead: (id) => request("POST", `/api/leads/${id}/insight`),
+  SaveMemory: (id, summary, facts) => request("PUT", `/api/leads/${id}/memory`, { summary, facts }),
+  ResolveHandover: (id) => request("POST", `/api/leads/${id}/handover/done`),
+  AIUsage: (days) => request("GET", `/api/ai/usage?days=${days}`),
+  AuditLog: (before) => request("GET", `/api/audit?before=${before}`),
   FollowUpStatus: () => request("GET", "/api/followup"),
   SetFollowUp: (cfg) => request("PUT", "/api/followup", cfg),
   ApproveFollowUp: (id, body) => request("POST", `/api/followup/drafts/${id}/approve`, { body }),
   DiscardFollowUp: (id) => request("POST", `/api/followup/drafts/${id}/discard`),
+  AutoReplyStatus: () => request("GET", "/api/autoreply"),
+  SetAutoReply: (change, confirm) => request("PUT", "/api/autoreply", { ...change, confirm_auto: confirm }),
+  PauseAutoReply: (input) => request("POST", "/api/autoreply/pause", input),
+  ApproveReply: (id, body) => request("POST", `/api/autoreply/drafts/${id}/approve`, { body }),
+  DiscardReply: (id) => request("POST", `/api/autoreply/drafts/${id}/discard`),
+  RetryAutoReply: (id, code) => request("POST", `/api/autoreply/${id}/retry`, { confirm_code: code }),
+  AutoReplyHistory: (before) => request("GET", `/api/autoreply/history?before=${before}`),
+  TestAutoReply: (input) => request("POST", "/api/autoreply/test", input),
+  Handlers: (items) => request("POST", "/api/handlers", { items }),
+  AssignHandler: (items, to) => request("POST", "/api/handlers/assign", { items, to }),
+  ChatReplyState: (server, session, leadId) =>
+    request("GET", `/api/autoreply/chat?server=${enc(server)}&session=${enc(session)}&lead_id=${leadId}`),
   ApplyDrafts: (input) => request("POST", "/api/leads/drafts", input),
   DeleteLeads: (ids) => request("POST", "/api/leads/delete", { lead_ids: ids }),
   AssignLeads: (input) => request("POST", "/api/leads/assign", input),
@@ -231,10 +253,6 @@ export const webApi: Api = {
     request("GET", `/api/stats?day=${enc(day)}&days=${days}&server=${enc(server)}&session=${enc(session)}`),
   AutoSendStatus: () => request("GET", "/api/autosend"),
   SetAutoSend: (cfg) => request("PUT", "/api/autosend", cfg),
-  RecapStatus: () => request("GET", "/api/recap"),
-  SetRecap: (cfg) => request("PUT", "/api/recap", cfg),
-  RecapGroups: () => request("GET", "/api/recap/groups"),
-  RecapPreview: () => request("GET", "/api/recap/preview"),
   CheckNumbers: (input) => request("POST", "/api/numbers/check", input),
   PrepareMessage: (to, text, server, session) => request("POST", "/api/messages/prepare", { to, text, server, session }),
   ConfirmMessage: (code) => request("POST", "/api/messages/confirm", { confirm_code: code }),

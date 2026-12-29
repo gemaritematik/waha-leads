@@ -1,7 +1,8 @@
 import { Check, Image } from "lucide-react";
+import { HandlerBadge } from "@/components/handler";
 import { StatusDot } from "@/components/status";
 import { accountLabel } from "@/lib/accounts";
-import type { Account, InboxChat } from "@/lib/api";
+import type { Account, Handler, InboxChat } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./avatar";
 import { displayName, isGroup } from "./identity";
@@ -12,9 +13,11 @@ export function ChatListItem({
   active,
   showNumber,
   accounts,
+  handler,
   onClick,
 }: {
   chat: InboxChat;
+  handler?: Handler;
   active: boolean;
   showNumber: boolean;
   accounts: Account[];
@@ -44,6 +47,7 @@ export function ChatListItem({
         </span>
         {(chat.lead_id || showNumber) && (
           <span className="mt-1 flex items-center gap-2 text-xs text-ink-3">
+            <HandlerBadge handler={handler} />
             {chat.lead_status && <StatusDot status={chat.lead_status} className="shrink-0 whitespace-nowrap" />}
             {chat.lead_label && <span className="min-w-0 truncate">{chat.lead_label}</span>}
             {showNumber && (

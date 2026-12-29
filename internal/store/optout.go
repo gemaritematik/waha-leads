@@ -3,8 +3,15 @@ package store
 import (
 	"context"
 	"database/sql"
+	"regexp"
 	"strings"
 )
+
+// stopRe: balasan yang diawali "STOP" (boleh didahului emoji/tanda baca).
+var stopRe = regexp.MustCompile(`(?i)^[^\pL\pN]*stop\b`)
+
+// IsStop: kontak minta berhenti dihubungi.
+func IsStop(body string) bool { return stopRe.MatchString(body) }
 
 // Kontak yang pernah membalas STOP, per nomor telepon. Terpisah dari messages
 // dan leads supaya tetap diingat setelah chat atau leads-nya dihapus.

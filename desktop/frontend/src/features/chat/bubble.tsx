@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { MediaView, type MediaSource } from "./media";
 import { clock } from "./time";
 
-export function Bubble({ m, source, first, sender }: { m: InboxMessage; source: MediaSource; first: boolean; /** Nama pengirim di atas pesan (grup). */ sender?: string }) {
+export function Bubble({ m, source, first, contact, sender }: { m: InboxMessage; source: MediaSource; first: boolean; /** Nama kontak, untuk kutipan. */ contact: string; /** Nama pengirim di atas pesan (grup). */ sender?: string }) {
   const mine = m.from_me;
   return (
     <div className={cn("flex px-[6%]", mine ? "justify-end" : "justify-start", first ? "mt-2.5" : "mt-0.5")}>
@@ -20,6 +20,18 @@ export function Bubble({ m, source, first, sender }: { m: InboxMessage; source: 
         {sender && (
           <div className="truncate text-sm font-medium text-accent" data-sender>
             {sender}
+          </div>
+        )}
+        {m.quote && (
+          <div
+            data-quote
+            title={m.quote.body || undefined}
+            className={cn("mt-0.5 mb-1 min-w-0 rounded-[5px] border-l-[3px] bg-black/[0.045] px-2 py-1 text-sm", m.quote.from === "me" ? "border-accent" : "border-ink-3")}
+          >
+            {m.quote.from && (
+              <div className={cn("truncate font-medium", m.quote.from === "me" ? "text-accent" : "text-ink-2")}>{m.quote.from === "me" ? "Kamu" : contact}</div>
+            )}
+            <div className="line-clamp-2 break-words text-ink-2">{m.quote.body || "Media"}</div>
           </div>
         )}
         {m.file && <AttachmentView file={m.file} />}

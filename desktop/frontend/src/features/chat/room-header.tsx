@@ -1,4 +1,5 @@
 import { Check, Link2, PanelRightClose, PanelRightOpen, RefreshCw, Trash2 } from "lucide-react";
+import { HandlerSwitch } from "@/components/handler";
 import { Button } from "@/components/ui/button";
 import { accountLabel } from "@/lib/accounts";
 import type { Account, InboxChat, Lead } from "@/lib/api";
@@ -31,6 +32,7 @@ export function RoomHeader({
 }) {
   const leadId = lead?.id ?? chat.lead_id;
   return (
+    <>
     <header className="flex h-[54px] shrink-0 items-center gap-3 border-l border-line bg-paper px-4">
       <Avatar name={displayName(chat)} seed={chat.chat_id} size="lg" />
       <div className="min-w-0 flex-1">
@@ -58,7 +60,7 @@ export function RoomHeader({
       {lead && (
         <Button variant="ghost" size="sm" onClick={onTogglePanel} aria-label={panelOpen ? "Tutup panel leads" : "Buka panel leads"}>
           {panelOpen ? <PanelRightClose /> : <PanelRightOpen />}
-          Leads
+          <span className="hidden 2xl:inline">Leads</span>
         </Button>
       )}
       <Button variant="ghost" size="icon" onClick={onReload} aria-label="Muat ulang chat" title="Muat ulang">
@@ -70,5 +72,12 @@ export function RoomHeader({
         </Button>
       )}
     </header>
+      {/* Baris sendiri, supaya nama kontak tidak terhimpit di layar laptop. */}
+      {leadId && !isGroup(chat) && (
+        <div className="shrink-0 border-t border-l border-line bg-paper px-4 py-1.5">
+          <HandlerSwitch key={`${chat.server}/${chat.session}/${leadId}`} inline info target={{ server: chat.server, session: chat.session, lead_id: leadId }} />
+        </div>
+      )}
+    </>
   );
 }

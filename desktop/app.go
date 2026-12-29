@@ -474,27 +474,6 @@ func (a *App) SetAutoSend(cfg map[string]any) (any, error) {
 	return out, a.call(http.MethodPut, "/api/autosend", cfg, &out)
 }
 
-// RecapStatus, SetRecap, RecapGroups, RecapPreview: rekap leads ke grup internal.
-func (a *App) RecapStatus() (any, error) {
-	var out any
-	return out, a.call(http.MethodGet, "/api/recap", nil, &out)
-}
-
-func (a *App) SetRecap(cfg map[string]any) (any, error) {
-	var out any
-	return out, a.call(http.MethodPut, "/api/recap", cfg, &out)
-}
-
-func (a *App) RecapGroups() (any, error) {
-	var out any
-	return out, a.call(http.MethodGet, "/api/recap/groups", nil, &out)
-}
-
-func (a *App) RecapPreview() (any, error) {
-	var out any
-	return out, a.call(http.MethodGet, "/api/recap/preview", nil, &out)
-}
-
 func (a *App) CheckNumbers(input map[string]any) (any, error) {
 	var out any
 	return out, a.call(http.MethodPost, "/api/numbers/check", input, &out)
@@ -596,8 +575,14 @@ func (a *App) request(base, tok, method, path string, body, out any) error {
 		var e struct {
 			Error       string `json:"error"`
 			Unreachable bool   `json:"unreachable"`
+			// Auto balas: perubahan yang mengaktifkan pengiriman otomatis.
+			ConfirmRequired bool     `json:"confirm_required"`
+			Effects         []string `json:"effects"`
 		}
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+			if e.ConfirmRequired {
+				return errors.New("CONFIRM_AUTO:" + strings.Join(e.Effects, "\n"))
+			}
 			if e.Unreachable {
 				// Ditandai supaya tampilan bisa menawarkan "simpan tanpa tes".
 				return errors.New(ErrUnreachablePrefix + e.Error)

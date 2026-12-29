@@ -178,41 +178,6 @@ export interface AutoSendStatus {
   events: AutoEvent[];
 }
 
-/** Rekap leads tiap jam ke grup WhatsApp internal. */
-export interface RecapConfig {
-  enabled: boolean;
-  server: string;
-  session: string;
-  /** Dicoba berurutan kalau nomor utama mati. */
-  backups: { Server: string; Session: string }[];
-  /** Grup tujuan; tiap grup mendapat rekap yang sama. */
-  chat_ids: string[];
-  start_hour: number;
-  end_hour: number;
-}
-
-export interface RecapLog {
-  id: number;
-  at: string;
-  server?: string;
-  session?: string;
-  chat_id: string;
-  ok: boolean;
-  error?: string;
-}
-
-export interface RecapGroup {
-  id: string;
-  name: string;
-  /** Nomor kita yang menjadi anggota grup. */
-  sessions: { Server: string; Session: string }[];
-}
-
-export interface RecapStatus {
-  config: RecapConfig;
-  history: RecapLog[];
-}
-
 export interface NumberCheck {
   input: string;
   phone?: string;
@@ -305,6 +270,8 @@ export interface InboxMessage {
   sender_id?: string;
   sender_name?: string;
   sender_phone?: string;
+  /** Pesan yang dikutip. from kosong = penulisnya tidak diketahui. */
+  quote?: { body: string; media?: boolean; from?: "me" | "contact" };
 }
 
 export interface InboxChats {
@@ -538,6 +505,89 @@ export interface AIProvider {
   error?: string;
   latency_ms: number;
   checked_at: number;
+  /** USD per 1 juta token; null = belum diisi. */
+  price_in: number | null;
+  price_out: number | null;
+}
+
+export interface Reason {
+  label: string;
+  points: number;
+}
+
+export interface Fact {
+  kind: string;
+  text: string;
+}
+
+export interface Insight {
+  intent: string;
+  confidence: number;
+  /** Kutipan pesan kontak yang menjadi dasar intent. */
+  evidence: string;
+  stage: string;
+  summary: string;
+  facts: Fact[];
+  next_action: string;
+  handover_reason?: string;
+  source: string;
+  model?: string;
+  updated_at: number;
+}
+
+export interface LeadInsight {
+  lead_id: number;
+  name: string;
+  phone: string;
+  label: string;
+  status: Status;
+  session: string;
+  score: number;
+  /** Jumlah poinnya selalu sama dengan score. */
+  reasons: Reason[];
+  opt_out: boolean;
+  needs_human: boolean;
+  /** null = belum dianalisis. */
+  insight: Insight | null;
+  history?: { msg_ts: number; intent: string; confidence: number; evidence: string; source: string }[];
+}
+
+export interface InsightConfig {
+  enabled: boolean;
+  include_inbound: boolean;
+  daily_limit: number;
+}
+
+export interface InsightStatus {
+  config: InsightConfig;
+  leads: LeadInsight[];
+  total: number;
+  analyzed_today: number;
+  error?: string;
+}
+
+export interface AIUsageRow {
+  purpose: string;
+  provider: string;
+  model: string;
+  calls: number;
+  errors: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  /** Permintaan yang biayanya tidak diketahui (harga token belum diisi). */
+  unpriced: number;
+  latency_ms: number;
+}
+
+export interface AuditEntry {
+  id: number;
+  ts: number;
+  actor: string;
+  action: string;
+  target?: string;
+  ok: boolean;
+  detail?: string;
 }
 
 export interface AIInput {
@@ -548,6 +598,8 @@ export interface AIInput {
   /** null = pakai API key yang tersimpan. */
   api_key: string | null;
   model: string;
+  price_in: number | null;
+  price_out: number | null;
   force?: boolean;
 }
 
@@ -600,6 +652,154 @@ export interface FollowUpStatus {
   recent: FollowUpDraft[];
   draft_today: number;
   error?: string;
+}
+
+export type ReplyAudience = "leads" | "semua";
+
+/** Auto balas: pengaturan umum. */
+export interface ReplyConfig {
+  enabled: boolean;
+  human_pause_minutes: number;
+  max_per_hour: number;
+  max_per_day: number;
+  ai_per_day: number;
+  /** Hanya test_phones yang dibalas, juga kalau bukan leads. */
+  test_mode: boolean;
+  test_phones: string[];
+}
+
+export interface ReplyNumber {
+  server: string;
+  session: string;
+  phone: string;
+  enabled: boolean;
+  /** true = kirim tanpa ditinjau. */
+  auto: boolean;
+  persona_id: number;
+  persona: string;
+  audience: ReplyAudience;
+  delay_seconds: number;
+  max_wait_seconds: number;
+  start_hour: number;
+  end_hour: number;
+  active: boolean;
+  problem?: string;
+  sent_today: number;
+}
+
+/** Yang tidak diisi tidak diubah. */
+export type ReplyChange = Partial<ReplyConfig> & {
+  number?: Pick<ReplyNumber, "server" | "session"> & Partial<ReplyNumber>;
+};
+
+export interface AutoReply {
+  id: number;
+  server: string;
+  session: string;
+  phone: string;
+  lead_id?: number;
+  name: string;
+  /** Jumlah pesan pelanggan yang dijawab sekaligus. */
+  messages: number;
+  incoming: string;
+  body: string;
+  status: "waiting" | "writing" | "ready" | "review" | "approved" | "sending" | "sent" | "handover" | "discarded" | "uncertain";
+  reason?: string;
+  manual: boolean;
+  handled: boolean;
+  persona: string;
+  model: string;
+  tokens_in: number;
+  tokens_out: number;
+  /** null = harga token belum diisi. */
+  cost_usd: number | null;
+  latency_ms: number;
+  error?: string;
+  last_ts: number;
+  sent_at?: number;
+  created_at: number;
+}
+
+export interface ReplyPause {
+  server: string;
+  session: string;
+  /** Kosong = seluruh nomor. */
+  contact: string;
+  lead_id?: number;
+  name?: string;
+  /** -1 = sampai dilanjutkan. */
+  until: number;
+  reason: string;
+}
+
+export interface ReplyStatus {
+  config: ReplyConfig;
+  numbers: ReplyNumber[];
+  open: AutoReply[];
+  needs_human: AutoReply[];
+  paused: ReplyPause[];
+  ai_today: number;
+}
+
+/** lead_id dan phone kosong = seluruh nomor. */
+export interface ReplyPauseInput {
+  server: string;
+  session: string;
+  lead_id?: number;
+  phone?: string;
+  /** 0 = sampai dilanjutkan. */
+  minutes?: number;
+  resume?: boolean;
+}
+
+export interface ReplyTest {
+  result: "kirim" | "draft" | "serahkan_ke_cs" | "tidak_dibalas";
+  reply: string;
+  reason?: string;
+  error?: string;
+  persona: string;
+  blockers: string[];
+  tokens_in: number;
+  tokens_out: number;
+  latency_ms: number;
+}
+
+export interface RetryPreview {
+  reply_id: number;
+  queued: boolean;
+  reply?: string;
+  /** "siap", atau alasan AI tetap tidak bisa menjawab. */
+  result: string;
+  error?: string;
+  confirm_code?: string;
+}
+
+export interface ChatReplyState {
+  /** Nomor ini memakai auto balas dan kontaknya termasuk yang dibalas. */
+  available: boolean;
+  paused: boolean;
+  until: number;
+  reason?: string;
+}
+
+/** Satu leads di satu nomor; server dan session kosong = nomor pemegangnya. */
+export interface HandlerRef {
+  server: string;
+  session: string;
+  lead_id: number;
+}
+
+/** Siapa yang memegang percakapan sekarang. */
+export interface Handler extends HandlerRef {
+  handler: "ai" | "cs";
+  /** false = auto balas tidak berlaku untuk kontak ini; lihat reason. */
+  can_assign: boolean;
+  reason?: string;
+  /** Kapan kembali ke AI; -1 = sampai diserahkan, 0 = tidak diketahui. */
+  until: number;
+  /** false = tulisan AI ditinjau dulu. */
+  auto: boolean;
+  needs_human: boolean;
 }
 
 export interface Api {
@@ -661,11 +861,39 @@ export interface Api {
   DeletePersona(id: number): Promise<void>;
   /** Contoh pesan dari AI; tidak menyimpan dan tidak mengirim. lead_id 0 = obrolan contoh. */
   TryPersona(input: Persona & { lead_id: number }): Promise<{ text: string; warning: string }>;
+  InsightStatus(): Promise<InsightStatus>;
+  SetInsightConfig(cfg: InsightConfig): Promise<InsightStatus>;
+  LeadInsight(id: number): Promise<LeadInsight>;
+  /** Analisis sekarang; isi chat dikirim ke penyedia AI utama. */
+  AnalyzeLead(id: number): Promise<LeadInsight>;
+  SaveMemory(id: number, summary: string, facts: Fact[]): Promise<void>;
+  ResolveHandover(id: number): Promise<void>;
+  AIUsage(days: number): Promise<{ days: number; rows: AIUsageRow[] }>;
+  /** before 0 = terbaru; selain itu id terakhir dari halaman sebelumnya. */
+  AuditLog(before: number): Promise<{ entries: AuditEntry[] }>;
   FollowUpStatus(): Promise<FollowUpStatus>;
   SetFollowUp(cfg: FollowUpConfig): Promise<FollowUpStatus>;
   /** body "" = kirim isi apa adanya. */
   ApproveFollowUp(id: number, body: string): Promise<void>;
   DiscardFollowUp(id: number): Promise<void>;
+  AutoReplyStatus(): Promise<ReplyStatus>;
+  /** Mengaktifkan pengiriman otomatis tanpa confirm = error berawalan CONFIRM_AUTO, satu akibat per baris. */
+  SetAutoReply(change: ReplyChange, confirm: boolean): Promise<ReplyStatus>;
+  PauseAutoReply(input: ReplyPauseInput): Promise<void>;
+  /** body "" = kirim isi apa adanya. */
+  ApproveReply(id: number, body: string): Promise<void>;
+  /** Buang draft, atau tandai yang perlu dijawab CS sudah selesai. */
+  DiscardReply(id: number): Promise<void>;
+  /** before 0 = terbaru; selain itu id terakhir dari halaman sebelumnya. */
+  /** Tanpa kode: AI menulis ulang, belum dikirim. Dengan kode: teks itu dikirim. */
+  RetryAutoReply(id: number, code: string): Promise<RetryPreview>;
+  AutoReplyHistory(before: number): Promise<{ entries: AutoReply[] }>;
+  /** Simulasi; tidak mengirim dan tidak menyimpan. */
+  TestAutoReply(input: { message: string; server: string; session: string; persona_id: number }): Promise<ReplyTest>;
+  Handlers(items: HandlerRef[]): Promise<{ handlers: Handler[] }>;
+  /** Yang auto balasnya tidak berlaku dilewati (skipped). */
+  AssignHandler(items: HandlerRef[], to: "ai" | "cs"): Promise<{ updated: number; skipped: number }>;
+  ChatReplyState(server: string, session: string, leadId: number): Promise<ChatReplyState>;
   ApplyDrafts(input: DraftInput): Promise<{ updated: number }>;
   /** Calon leads yang cocok dengan filter, untuk ditinjau sebelum diisi pesan. */
   Candidates(filter: CandidateFilter): Promise<Lead[]>;
@@ -678,12 +906,6 @@ export interface Api {
   AutoSendStatus(): Promise<AutoSendStatus>;
   SetAutoSend(cfg: AutoSendConfig): Promise<AutoSendStatus>;
   CheckNumbers(input: CheckInput): Promise<CheckReport>;
-  RecapStatus(): Promise<RecapStatus>;
-  SetRecap(cfg: RecapConfig): Promise<RecapStatus>;
-  /** Grup WhatsApp yang bisa dipilih sebagai tujuan rekap. */
-  RecapGroups(): Promise<{ groups: RecapGroup[]; warnings: string[] }>;
-  /** Teks rekap saat ini; tidak mengirim apa pun. */
-  RecapPreview(): Promise<{ text: string }>;
   /** Nomor yang tampil di halaman Chat: webhook sistem ini terpasang. */
   InboxAccounts(): Promise<Account[]>;
   /** session "" = semua nomor Chat. */
@@ -749,6 +971,7 @@ function desktopApi(app: Api): Api {
 
 export const SESSION_EXPIRED = "SESSION_EXPIRED";
 export const UNREACHABLE = "UNREACHABLE:";
+export const CONFIRM_AUTO = "CONFIRM_AUTO:";
 
 /** Wails mengirim error Go sebagai string. */
 export function errorText(e: unknown): string {
