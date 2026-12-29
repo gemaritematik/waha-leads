@@ -295,6 +295,42 @@ func TestFollowUpStopDanJadwalManual(t *testing.T) {
 	}
 }
 
+// Orang yang mengirim pesan duluan bisa jadi kontak pribadi: tidak ikut, kecuali
+// ditandai minat atau pengaturannya dinyalakan.
+func TestFollowUpLewatiKontakMasuk(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		change map[string]any
+		minat  bool
+		want   int
+	}{"bawaan": {}, "ditandai minat": {minat: true, want: 1}, "diikutkan": {change: map[string]any{"include_inbound": true}, want: 1}} {
+		fe := setupFollow(t)
+		fe.set(t, c.change)
+		stop := "tidak_minat"
+		fe.app.Store.UpdateLead(ctx, fe.lead.ID, store.LeadUpdate{Status: &stop})
+		const p = "6281333344444"
+		msg := func(id string, me bool, at int64) *store.Lead {
+			l, err := fe.app.Store.RecordMessage(ctx, id, p, store.Message{Server: "vps1", Session: "nomor1", ChatID: p + "@c.us", FromMe: me, Body: "halo nak", TS: at})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return l
+		}
+		l := msg("false_x_M1", false, fe.start.Unix()-60)
+		msg("true_x_M2", true, fe.start.Unix())
+		if c.minat {
+			st := "minat"
+			fe.app.Store.UpdateLead(ctx, l.ID, store.LeadUpdate{Status: &st})
+		}
+		fe.now = fe.start.Add(48 * time.Hour)
+		n := len(fe.ai.asked)
+		fe.draft(t, c.want)
+		if len(fe.ai.asked)-n != c.want {
+			t.Errorf("%s: chat dikirim ke AI %d kali", name, len(fe.ai.asked)-n)
+		}
+	}
+}
+
 // Tanpa webhook, balasan tidak tercatat: tidak ada yang ditulis atau dikirim.
 func TestFollowUpButuhWebhook(t *testing.T) {
 	fe := setupFollow(t)

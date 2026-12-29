@@ -155,6 +155,11 @@ export function AutoFollowUpPage({ onGo }: { onGo: (page: "ai" | "personas") => 
                   <option value="belum_balas">Belum balas saja</option>
                   <option value="minat">Minat saja</option>
                 </NativeSelect>
+                <label className="mt-1.5 flex items-start gap-1.5 text-sm text-ink-2">
+                  <input type="checkbox" className="mt-0.5 accent-accent" checked={cfg.include_inbound} onChange={(e) => set({ include_inbound: e.target.checked })} />
+                  Ikutkan orang yang chat duluan
+                </label>
+                {cfg.include_inbound && <p className="mt-0.5 text-sm text-warn">Chat pribadi di nomor yang sama bisa ikut dibaca AI.</p>}
               </div>
               <div>
                 <Label htmlFor="fu-days">Hari follow up</Label>
