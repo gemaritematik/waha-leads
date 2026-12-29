@@ -193,7 +193,7 @@ def main() -> int:
             expect(page.get_by_text("Grup hanya bisa dibaca di sini.")).to_be_visible()
             room = page.locator("section").nth(1)
             expect(room.locator("textarea, input")).to_have_count(0)
-            expect(room.get_by_role("button")).to_have_count(1)  # hanya "Muat ulang"
+            expect(room.locator("button:not([data-media] button)")).to_have_count(1)  # hanya "Muat ulang", selain media
             expect(page.get_by_role("button", name="Hapus chat")).to_have_count(0)
             page.get_by_label("Cari chat").fill("tidak ada")
             expect(page.get_by_text("Tidak ada grup yang cocok.")).to_be_visible()
@@ -281,6 +281,21 @@ def main() -> int:
             expect(page.get_by_text("Belum ada sambungan.")).to_be_visible()
 
         check("chatgpt: URL tampil, putuskan sambungan", chatgpt)
+
+        # ---- Media di chat ----
+        def chat_media():
+            page.locator("aside nav").get_by_text("Chat", exact=True).click()
+            page.get_by_role("tab", name=re.compile("^Bukan leads")).click()
+            page.locator("[data-chat]").first.click()
+            img = page.get_by_alt_text("Gambar di chat", exact=True)
+            expect(img.first).to_be_visible()
+            img.first.click()
+            dlg = page.get_by_role("dialog")
+            expect(dlg.get_by_alt_text("diperbesar")).to_be_visible()
+            dlg.get_by_role("button", name="Tutup").click()
+            expect(page.get_by_text("buka di HP")).to_have_count(0)
+
+        check("chat: gambar tampil dan bisa diperbesar", chat_media)
 
         # ---- Penyedia AI, persona, auto follow up ----
         def ai_providers():
