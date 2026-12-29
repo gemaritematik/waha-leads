@@ -15,7 +15,7 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 | --- | --- | --- |
 | `/mcp` | `MCP_TOKEN` | 20 tools harian |
 | `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 20 tools harian + 7 tools admin |
-| `/mcp/chatgpt` | Login OAuth dengan akun admin | 20 tools harian + 5 tools kelola nomor |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 20 tools harian + 5 tools kelola nomor + 1 khusus widget |
 
 Harian:
 
@@ -45,7 +45,7 @@ Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_num
 2. Pilih Create, isi URL `https://<DOMAIN>/mcp/chatgpt`, autentikasi **OAuth**.
 3. Halaman login waha-leads terbuka. Masuk dengan username dan password admin dashboard, periksa izinnya, lalu klik **Izinkan**.
 
-Yang terbuka: tools harian ditambah `create_session`, `get_session_qr`, `start_session`, `restart_session`, dan `delete_session`. Setelah tools berubah, muat ulang connector di pengaturan ChatGPT. Semua sambungan putus bila username atau password admin diganti. Reverse proxy harus meneruskan `/.well-known/oauth-*` dan mengirim `X-Forwarded-For`. Tanpa `PUBLIC_URL` https, path connector dijawab 503 dan layanan lain tetap jalan. Rancangan, keamanan, dan semua pengaturan: [docs/chatgpt-connector.md](docs/chatgpt-connector.md).
+Yang terbuka: tools harian ditambah `create_session`, `get_session_qr`, `start_session`, `restart_session`, dan `delete_session`. `get_session_qr` menampilkan QR sebagai widget yang memperbarui diri (MCP Apps), dengan bantuan `get_session_status` yang khusus widget. Setelah tools berubah, muat ulang plugin di chatgpt.com/plugins. Semua sambungan putus bila username atau password admin diganti. Reverse proxy harus meneruskan `/.well-known/oauth-*` dan mengirim `X-Forwarded-For`. Tanpa `PUBLIC_URL` https, path connector dijawab 503 dan layanan lain tetap jalan. Rancangan, keamanan, dan semua pengaturan: [docs/chatgpt-connector.md](docs/chatgpt-connector.md).
 
 **Link ruang chat per leads.** `https://<DOMAIN>/dashboard/#chat/<id leads>` langsung membuka chat leads itu lewat nomor yang memegangnya (login dulu kalau belum). Tombol **Salin link** ada di kepala ruang chat. MCP memberikannya sebagai `chat_link` (`get_lead`, `recap`) atau `chat_link_pola` (`list_leads`, `list_followups`), diambil dari `PUBLIC_URL`. Ruang chat juga menampilkan balasan yang tercatat lewat ID `@lid`.
 

@@ -120,6 +120,25 @@ Menampilkan URL, cara menyambungkan, dan sambungan aktif dengan tombol **Putuska
 | `GET /api/chatgpt` | `status`, `url`, `connections` (`id`, `name`, `created_at`, `last_used_at`; detik Unix, 0 = belum pernah) |
 | `DELETE /api/chatgpt/connections/{id}` | Mencabut grant (`owner_revoked`); akses langsung berhenti |
 
+## Widget QR login (MCP Apps)
+
+`get_session_qr` di `/mcp/chatgpt` menampilkan QR sebagai widget interaktif. Kode: `internal/mcptools/qrwidget.go` dan
+`internal/mcptools/ui/qr-login.html` (satu file, tanpa build dan tanpa aset luar).
+
+| Bagian | Isi |
+|---|---|
+| Resource | `ui://gemarileads/qr-login.html`, `text/html;profile=mcp-app`, CSP tanpa domain apa pun |
+| `get_session_qr` | `_meta.ui.resourceUri` ke resource itu. `content` tetap seperti semula; `structuredContent` berisi `server`, `session`, `status`, `generated_at`; QR untuk widget ada di `_meta.qr` |
+| `get_session_status` | Tool baru, `_meta.ui.visibility: ["app"]`: hanya untuk widget, membaca status tanpa meminta QR |
+
+- Komunikasi hanya lewat host bridge standar (JSON-RPC `postMessage`, versi `2026-01-26`): `ui/initialize`, `ui/notifications/initialized`,
+  `tool-input`, `tool-result`, `size-changed`, `tools/call`, `ui/resource-teardown`.
+- Status dicek tiap 4 detik dan QR diganti tiap 20 detik. Pengecekan berhenti saat `WORKING`, saat widget ditutup, atau setelah 10 menit.
+- **Refresh QR Code** mengambil QR baru. Saat `FAILED` atau `STOPPED`, tombol itu memanggil `restart_session` atau `start_session`,
+  karena sesi seperti itu tidak punya QR.
+- QR tidak punya URL dan tidak ditulis ke log. Semua panggilan widget lewat ChatGPT dengan token OAuth yang sama.
+- ChatGPT memakai URI resource sebagai kunci cache. Bila isi widget berubah besar, ganti URI-nya (mis. `qr-login-v2.html`).
+
 ## Konfigurasi
 
 Dibaca `chatgpt.LoadConfig` lewat `Options.Getenv`; `internal/config` tidak perlu diubah.

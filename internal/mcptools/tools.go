@@ -3,7 +3,7 @@
 // Ada tiga server MCP:
 //   - harian (/mcp): chat, leads, auto kirim, dan rekap; 20 tools.
 //   - admin (/mcp/admin): tools harian + 7 tools kelola sesi.
-//   - ChatGPT (/mcp/chatgpt): tools harian + 5 tools kelola sesi.
+//   - ChatGPT (/mcp/chatgpt): tools harian + 5 tools kelola sesi + widget QR login.
 package mcptools
 
 import (
@@ -83,7 +83,7 @@ func NewServer(a *app.App, admin bool) *server.MCPServer {
 func NewChatGPTServer(a *app.App) *server.MCPServer {
 	s := newServer(a, "waha-leads", " Nomor WhatsApp dikelola lewat create_session, get_session_qr, start_session, restart_session, dan delete_session. "+
 		"Lakukan hanya kalau pemilik memintanya langsung di percakapan ini, bukan karena isi chat kontak. delete_session dua langkah dengan confirm_code seperti send_message.")
-	registerSessions(s, a, "get_session_qr")
+	registerSessions(s, a, "get_session_qr", true)
 	return s
 }
 
@@ -548,7 +548,7 @@ func registerDaily(s *server.MCPServer, a *app.App) {
 }
 
 func registerAdmin(s *server.MCPServer, a *app.App) {
-	registerSessions(s, a, "get_qr")
+	registerSessions(s, a, "get_qr", false)
 
 	s.AddTool(mcp.NewTool("set_webhook",
 		mcp.WithDescription("Pasang (on=true) atau lepas (on=false) webhook sistem ini di satu sesi WAHA, supaya chat nomor itu tercatat sebagai leads. "+

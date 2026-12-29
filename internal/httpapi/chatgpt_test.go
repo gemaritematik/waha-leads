@@ -116,7 +116,7 @@ func (e *env) rpc(t *testing.T, access, method, params string) (int, json.RawMes
 	resp, body := e.send(t, "POST", core.PathMCP, "application/json",
 		`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`,
 		map[string]string{"Authorization": "Bearer " + access, "Accept": "application/json, text/event-stream"})
-	if i := strings.Index(body, "data: "); i >= 0 {
+	if i := strings.Index(body, "data: "); i >= 0 && !strings.HasPrefix(body, "{") {
 		body = strings.SplitN(body[i+6:], "\n", 2)[0]
 	}
 	var out struct{ Result json.RawMessage }
