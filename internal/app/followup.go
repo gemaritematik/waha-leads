@@ -40,9 +40,10 @@ func (c FollowUpConfig) filter() store.FollowFilter {
 }
 
 const (
-	followUpKey = "followup"
+	followUpKey = store.FollowUpKey
 	// followMaxAge: obrolan yang lebih lama dari ini (hari) tidak di-follow up,
 	// supaya leads lama tidak tiba-tiba dihubungi semua saat fitur dinyalakan.
+	// Dicek saat draft ditulis dan sekali lagi tepat sebelum dikirim.
 	followMaxAge = 30
 	followRetry  = 10 * time.Minute // setelah penyedia AI gagal
 	followSkip   = time.Hour        // setelah satu leads gagal
@@ -88,7 +89,12 @@ func (a *App) SetFollowUp(ctx context.Context, cfg FollowUpConfig) (FollowUpConf
 		}
 	}
 	a.followRetryNow()
-	return cfg, a.Store.SetSetting(ctx, followUpKey, cfg)
+	if err := a.Store.SetSetting(ctx, followUpKey, cfg); err != nil {
+		return cfg, err
+	}
+	// Begitu pengaturan tersimpan, ClaimFollowUp sudah menolak draft yang
+	// disetujui otomatis; ini mengembalikannya ke daftar tinjau.
+	return cfg, a.Store.HoldFollowUps(ctx, a.now())
 }
 
 // DeletePersona menolak persona yang sedang dipakai.
@@ -156,20 +162,22 @@ func (a *App) ApproveFollowUp(ctx context.Context, id int64, body string) error 
 	if body = strings.TrimSpace(body); len([]rune(body)) > 4000 {
 		return errors.New("pesan maksimal 4000 karakter")
 	}
-	return a.moveDraft(ctx, id, []string{store.FollowReview, store.FollowApproved}, store.FollowApproved, "", body)
+	return a.changeDraft(ctx, id, func() (bool, error) { return a.Store.ApproveFollowUp(ctx, id, body, a.now()) })
 }
 
 // DiscardFollowUp membuang draft. Leads-nya tidak di-follow up lagi sampai ada
 // pesan baru dari kita.
 func (a *App) DiscardFollowUp(ctx context.Context, id int64) error {
-	return a.moveDraft(ctx, id, []string{store.FollowReview, store.FollowApproved}, store.FollowDiscarded, "Dibuang admin.", "")
+	return a.changeDraft(ctx, id, func() (bool, error) {
+		return a.Store.MoveFollowUp(ctx, id, []string{store.FollowReview, store.FollowApproved}, store.FollowDiscarded, "Dibuang admin.", "", a.now())
+	})
 }
 
-func (a *App) moveDraft(ctx context.Context, id int64, from []string, to, reason, body string) error {
+func (a *App) changeDraft(ctx context.Context, id int64, change func() (bool, error)) error {
 	if _, err := a.Store.GetFollowUp(ctx, id); err != nil {
 		return err
 	}
-	ok, err := a.Store.MoveFollowUp(ctx, id, from, to, reason, body, a.now())
+	ok, err := change()
 	if err == nil && !ok {
 		err = errors.New("draft ini sudah dikirim atau dibuang; muat ulang halamannya")
 	}
@@ -223,7 +231,6 @@ func followPrompt(p *store.Persona, l *store.Lead, mem *store.Insight, msgs []st
 }
 
 var (
-	linkRe  = regexp.MustCompile(`(?i)(https?://|www\.)\S+`)
 	blankRe = regexp.MustCompile(`\[[^\]\n]+\]|\{[^}\n]+\}`)
 	numRe   = regexp.MustCompile(`\d[\d.,]*`)
 )
@@ -250,8 +257,9 @@ func draftWarning(text, known string) string {
 	if blankRe.MatchString(text) {
 		return "Ada isian yang belum terisi."
 	}
-	for _, u := range linkRe.FindAllString(text, -1) {
-		if !strings.Contains(known, strings.TrimRight(u, ".,!?)")) {
+	knownLinks := findLinks(known)
+	for _, u := range findLinks(text) {
+		if !slices.Contains(knownLinks, u) {
 			return "Ada link yang tidak ada di daftar fakta."
 		}
 	}
@@ -423,7 +431,7 @@ func (a *App) FollowUpDraftTick(ctx context.Context) int {
 			continue
 		}
 		f := store.FollowUp{LeadID: l.ID, Anchor: l.LastOutboundAt, Step: step, Provider: prov.Name, Model: prov.Model, Persona: persona.Name}
-		if why, err := a.Store.FollowUpBlocked(ctx, &f, cfg.filter(), a.now()); err != nil || why != "" {
+		if why, err := a.Store.FollowUpBlocked(ctx, &f, cfg.filter(), followMaxAge, a.now()); err != nil || why != "" {
 			continue
 		}
 		msgs, err := a.Store.LeadMessages(ctx, l.ID, 20)
@@ -438,7 +446,7 @@ func (a *App) FollowUpDraftTick(ctx context.Context) int {
 			return n
 		}
 		// Kontak bisa membalas selagi AI menulis.
-		if why, err := a.Store.FollowUpBlocked(ctx, &f, cfg.filter(), a.now()); err != nil || why != "" {
+		if why, err := a.Store.FollowUpBlocked(ctx, &f, cfg.filter(), followMaxAge, a.now()); err != nil || why != "" {
 			continue
 		}
 		f.Body, f.Reason, f.Status = text, warn, store.FollowReview
@@ -449,6 +457,7 @@ func (a *App) FollowUpDraftTick(ctx context.Context) int {
 			a.followFail(l.ID, err.Error(), false)
 			continue
 		}
+		a.holdFollowUps(ctx) // mode bisa diganti selagi AI menulis
 		n++
 	}
 	if n > 0 {
@@ -482,13 +491,20 @@ func (a *App) dropStaleDrafts(ctx context.Context, cfg FollowUpConfig) {
 		if list[i].Status != store.FollowReview {
 			continue
 		}
-		why, err := a.Store.FollowUpBlocked(ctx, &list[i], cfg.filter(), a.now())
+		why, err := a.Store.FollowUpBlocked(ctx, &list[i], cfg.filter(), followMaxAge, a.now())
 		if err != nil || why == "" {
 			continue
 		}
 		if _, err := a.Store.MoveFollowUp(ctx, list[i].ID, []string{store.FollowReview}, store.FollowDiscarded, why, "", a.now()); err != nil {
 			return
 		}
+	}
+}
+
+// holdFollowUps menahan draft yang disetujui otomatis kalau modenya Tinjau dulu.
+func (a *App) holdFollowUps(ctx context.Context) {
+	if err := a.Store.HoldFollowUps(ctx, a.now()); err != nil {
+		slog.Warn("gagal menahan draft follow up", "error", err)
 	}
 }
 
@@ -501,6 +517,7 @@ func (a *App) FollowUpSendTick(ctx context.Context) int {
 		return 0
 	}
 	defer a.autoRun.Unlock()
+	a.holdFollowUps(ctx)
 	cfg, err := a.FollowUp(ctx)
 	if err != nil || !cfg.Enabled || !a.followHours(cfg) {
 		return 0
@@ -565,7 +582,7 @@ func (a *App) sendFollowUp(ctx context.Context, f *store.FollowUp, cfg FollowUpC
 		fail("ditunda: riwayat chat tidak bisa dibaca: " + err.Error())
 		return true, false
 	}
-	why, err := a.Store.FollowUpBlocked(ctx, f, cfg.filter(), a.now())
+	why, err := a.Store.FollowUpBlocked(ctx, f, cfg.filter(), followMaxAge, a.now())
 	if err != nil {
 		return true, false
 	}
@@ -585,13 +602,14 @@ func (a *App) sendFollowUp(ctx context.Context, f *store.FollowUp, cfg FollowUpC
 	}
 	a.markAutoSend(prev.ConfirmCode)
 	// Ditandai dulu: kalau server mati di tengah jalan, tidak dikirim dobel, dan
-	// sejak ini isinya tidak bisa diubah lagi.
-	if moved, err := a.Store.MoveFollowUp(ctx, f.ID, []string{store.FollowApproved}, store.FollowSending, "", "", a.now()); err != nil || !moved {
+	// sejak ini isinya tidak bisa diubah lagi. Modenya ikut dicek di sini.
+	if moved, err := a.Store.ClaimFollowUp(ctx, f.ID, a.now()); err != nil || !moved {
 		return true, false
 	}
 	// Admin baru saja mengubah isinya: isi yang baru dikirim di putaran berikutnya.
 	if cur, err := a.Store.GetFollowUp(ctx, f.ID); err != nil || cur.Body != f.Body {
 		_, _ = a.Store.MoveFollowUp(ctx, f.ID, []string{store.FollowSending}, store.FollowApproved, "", "", a.now())
+		a.holdFollowUps(ctx)
 		return true, false
 	}
 	msg, _, err := a.ConfirmSend(ctx, prev.ConfirmCode)
@@ -610,6 +628,7 @@ func (a *App) sendFollowUp(ctx context.Context, f *store.FollowUp, cfg FollowUpC
 		if _, err := a.Store.MoveFollowUp(ctx, f.ID, []string{store.FollowSending}, to, reason, "", a.now()); err != nil {
 			slog.Error("gagal mencatat draft follow up", "draft", f.ID, "error", err)
 		}
+		a.holdFollowUps(ctx) // mode bisa diganti selagi mengirim
 		return true, false
 	}
 	ev.OK = true

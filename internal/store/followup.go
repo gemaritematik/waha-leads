@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS followups (
 	provider   TEXT NOT NULL DEFAULT '',
 	model      TEXT NOT NULL DEFAULT '',
 	persona    TEXT NOT NULL DEFAULT '',
+	manual     INTEGER NOT NULL DEFAULT 0, -- 1 = disetujui admin, 0 = otomatis
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL,
 	UNIQUE (lead_id, anchor)
@@ -54,6 +56,27 @@ CREATE TABLE IF NOT EXISTS followups (
 CREATE INDEX IF NOT EXISTS followups_status ON followups(status, id);
 UPDATE followups SET status = 'uncertain', reason = 'Server berhenti saat mengirim; cek chatnya.' WHERE status = 'sending';
 `
+
+// migrateFollowUps menambah kolom manual. Draft lama yang penyetujunya tidak
+// tercatat dianggap disetujui otomatis, jadi ditinjau lagi di mode Tinjau dulu.
+func migrateFollowUps(db *sql.DB) error {
+	var have int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('followups') WHERE name = 'manual'`).Scan(&have); err != nil || have > 0 {
+		return err
+	}
+	_, err := db.Exec(`ALTER TABLE followups ADD COLUMN manual INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
+// FollowUpKey: kunci pengaturan auto follow up di tabel settings.
+const FollowUpKey = "followup"
+
+// followAuto: mode Kirim otomatis sedang dipakai. Dibaca di perintah SQL yang
+// sama dengan perubahan statusnya, jadi tidak bisa memakai pengaturan lama.
+const followAuto = `COALESCE((SELECT json_extract(value, '$.auto') FROM settings WHERE key = '` + FollowUpKey + `'), 0) = 1`
+
+// followOn: auto follow up sedang menyala.
+const followOn = `COALESCE((SELECT json_extract(value, '$.enabled') FROM settings WHERE key = '` + FollowUpKey + `'), 0) = 1`
 
 // Status draft follow up.
 const (
@@ -360,7 +383,8 @@ func (s *Store) DueFollowUp(ctx context.Context, filter FollowFilter, accs []Acc
 }
 
 // FollowUpBlocked: alasan draft tidak lagi layak dikirim, "" = masih layak.
-func (s *Store) FollowUpBlocked(ctx context.Context, f *FollowUp, filter FollowFilter, now time.Time) (string, error) {
+// maxAge = batas umur pesan terakhir kita dalam hari, sama dengan DueFollowUp.
+func (s *Store) FollowUpBlocked(ctx context.Context, f *FollowUp, filter FollowFilter, maxAge int, now time.Time) (string, error) {
 	cond, err := filter.cond()
 	if err != nil {
 		return "", err
@@ -384,6 +408,8 @@ func (s *Store) FollowUpBlocked(ctx context.Context, f *FollowUp, filter FollowF
 		return "Kontak sudah membalas.", nil
 	case l.LastOutboundAt != f.Anchor:
 		return "Sudah ada pesan lain dari kita setelah draft ditulis.", nil
+	case l.LastOutboundAt < now.AddDate(0, 0, -maxAge).Unix():
+		return fmt.Sprintf("Kedaluwarsa: pesan terakhir kita sudah lebih dari %d hari.", maxAge), nil
 	case !ok:
 		return "Status atau jadwal leads berubah.", nil
 	}
@@ -447,8 +473,38 @@ func (s *Store) MoveFollowUp(ctx context.Context, id int64, from []string, to, r
 	for _, f := range from {
 		args = append(args, f)
 	}
-	r, err := s.db.ExecContext(ctx, `UPDATE followups SET status = ?, reason = ?, body = CASE WHEN ? = '' THEN body ELSE ? END, updated_at = ?
+	return s.changed(ctx, `UPDATE followups SET status = ?, reason = ?, body = CASE WHEN ? = '' THEN body ELSE ? END, updated_at = ?
 		WHERE id = ? AND status IN (`+strings.TrimSuffix(strings.Repeat("?,", len(from)), ",")+`)`, args...)
+}
+
+// ApproveFollowUp mencatat persetujuan admin, juga untuk draft yang tadinya
+// disetujui otomatis. body kosong = isi tetap.
+func (s *Store) ApproveFollowUp(ctx context.Context, id int64, body string, at time.Time) (bool, error) {
+	return s.changed(ctx, `UPDATE followups SET status = 'approved', manual = 1, reason = '',
+		body = CASE WHEN ? = '' THEN body ELSE ? END, updated_at = ?
+		WHERE id = ? AND status IN ('review','approved')`, body, body, at.Unix(), id)
+}
+
+// ClaimFollowUp menandai draft sedang dikirim. false = tidak boleh dikirim:
+// sudah diambil, dibuang, fiturnya baru dimatikan, atau disetujui otomatis
+// padahal modenya Tinjau dulu.
+func (s *Store) ClaimFollowUp(ctx context.Context, id int64, at time.Time) (bool, error) {
+	return s.changed(ctx, `UPDATE followups SET status = 'sending', reason = '', updated_at = ?
+		WHERE id = ? AND status = 'approved' AND `+followOn+` AND (manual = 1 OR `+followAuto+`)`, at.Unix(), id)
+}
+
+// HoldFollowUps mengembalikan draft yang disetujui otomatis ke peninjauan kalau
+// modenya Tinjau dulu. Di mode Kirim otomatis tidak mengubah apa pun.
+func (s *Store) HoldFollowUps(ctx context.Context, at time.Time) error {
+	_, err := s.changed(ctx, `UPDATE followups SET status = 'review', reason = ?, updated_at = ?
+		WHERE status = 'approved' AND manual = 0 AND NOT (`+followAuto+`)`,
+		"Mode sekarang Tinjau dulu, dan draft ini belum tercatat disetujui admin.", at.Unix())
+	return err
+}
+
+// changed menjalankan UPDATE dan melaporkan apakah ada baris yang berubah.
+func (s *Store) changed(ctx context.Context, q string, args ...any) (bool, error) {
+	r, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
 		return false, err
 	}
