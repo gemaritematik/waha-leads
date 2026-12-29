@@ -51,6 +51,18 @@ type fakeWAHA struct {
 	// overview: isi chats/overview, terbaru dulu (nil = daftar bawaan).
 	overview []map[string]any
 	lidAsks  map[string]int // berapa kali tiap @lid ditanyakan
+	// onCall dijalankan saat riwayat chat dibaca ("messages") dan saat pesan
+	// dikirim ("sendText"), untuk meniru perubahan di tengah putaran.
+	onCall func(what string)
+}
+
+func (f *fakeWAHA) called(what string) {
+	f.mu.Lock()
+	fn := f.onCall
+	f.mu.Unlock()
+	if fn != nil {
+		fn(what)
+	}
 }
 
 func (f *fakeWAHA) handler(t *testing.T) http.Handler {
@@ -105,6 +117,7 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		json.NewEncoder(w).Encode(map[string]any{"numberExists": p != "6289999999999", "chatId": p + "@c.us"})
 	})
 	mux.HandleFunc("GET /api/{session}/chats/{chat}/messages", func(w http.ResponseWriter, r *http.Request) {
+		f.called("messages")
 		f.mu.Lock()
 		replied := f.inbox[r.PathValue("chat")]
 		f.mu.Unlock()
@@ -157,6 +170,7 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 	mux.HandleFunc("POST /api/sendText", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
+		f.called("sendText")
 		f.mu.Lock()
 		name, _ := body["session"].(string)
 		chat, _ := body["chatId"].(string)

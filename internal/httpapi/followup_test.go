@@ -378,6 +378,8 @@ func TestFollowUpOtomatis(t *testing.T) {
 		"Ada promo Rp99.000 minggu ini":     true,
 		"Daftar di https://palsu.example/x": true,
 		"Halo [nama], apa kabar?":           true,
+		"Cek promonya di bit.ly/promo ya":   true,
+		"Lihat tokokita.com ya Bu":          true,
 	} {
 		fe := setupFollow(t)
 		fe.ai.reply = text
@@ -387,6 +389,131 @@ func TestFollowUpOtomatis(t *testing.T) {
 		if d := fe.status(t).Drafts[0]; (d.Status == "review") != review || (d.Reason != "") != review {
 			t.Errorf("%q: %+v", text, d)
 		}
+	}
+}
+
+// Pindah ke "Tinjau dulu" menahan yang disetujui otomatis, bukan yang disetujui admin.
+func TestFollowUpPindahKeTinjau(t *testing.T) {
+	// otomatis: satu draft yang disetujui otomatis dan belum terkirim.
+	otomatis := func(t *testing.T) *followEnv {
+		fe := setupFollow(t)
+		fe.set(t, map[string]any{"auto": true})
+		fe.now = fe.start.Add(48 * time.Hour)
+		fe.draft(t, 1)
+		if d := fe.status(t).Drafts; d[0].Status != "approved" {
+			t.Fatalf("harus disetujui otomatis: %+v", d)
+		}
+		return fe
+	}
+	tertahan := func(t *testing.T, fe *followEnv) {
+		t.Helper()
+		if d := fe.status(t).Drafts; len(d) != 1 || d[0].Status != "review" || d[0].Reason == "" {
+			t.Fatalf("harus kembali menunggu ditinjau: %+v", d)
+		}
+	}
+
+	t.Run("hanya yang otomatis", func(t *testing.T) {
+		fe := setupFollow(t)
+		fe.now = fe.start.Add(time.Hour)
+		fe.chat(t, "6281111122222", "Pak Budi")
+		fe.now = fe.start.Add(48 * time.Hour)
+		fe.draft(t, 1)
+		manual := fe.status(t).Drafts[0]
+		fe.approve(t, manual.ID, "Disetujui admin")
+		fe.set(t, map[string]any{"auto": true})
+		fe.now = fe.now.Add(time.Hour)
+		fe.draft(t, 1)
+		fe.set(t, map[string]any{"auto": false})
+		for _, d := range fe.status(t).Drafts {
+			if want := map[bool]string{true: "approved", false: "review"}[d.ID == manual.ID]; d.Status != want {
+				t.Errorf("%s: %s, harusnya %s", d.Name, d.Status, want)
+			}
+		}
+		fe.send(t, 1)
+		fe.now = fe.now.Add(3 * time.Hour)
+		fe.send(t, 0)
+		if got := fe.kiriman(); len(got) != 1 || got[0]["text"] != "Disetujui admin" {
+			t.Fatalf("kiriman: %v", got)
+		}
+	})
+	t.Run("selagi mati", func(t *testing.T) {
+		fe := otomatis(t)
+		fe.set(t, map[string]any{"enabled": false})
+		fe.set(t, map[string]any{"auto": false})
+		tertahan(t, fe)
+		fe.set(t, map[string]any{"enabled": true})
+		fe.send(t, 0)
+		fe.approve(t, fe.status(t).Drafts[0].ID, "")
+		fe.send(t, 1)
+	})
+	t.Run("yang otomatis lalu diubah admin", func(t *testing.T) {
+		fe := otomatis(t)
+		fe.approve(t, fe.status(t).Drafts[0].ID, "Isi dari admin")
+		fe.set(t, map[string]any{"auto": false})
+		fe.send(t, 1)
+	})
+	t.Run("di tengah putaran kirim", func(t *testing.T) {
+		fe := otomatis(t)
+		fe.waha.onCall = func(what string) {
+			if what == "messages" {
+				fe.set(t, map[string]any{"auto": false})
+			}
+		}
+		fe.send(t, 0)
+		tertahan(t, fe)
+	})
+	t.Run("saat kirimannya gagal", func(t *testing.T) {
+		fe := otomatis(t)
+		fe.waha.refused = map[string]bool{"nomor1": true}
+		fe.waha.onCall = func(what string) {
+			if what == "sendText" {
+				fe.set(t, map[string]any{"auto": false})
+			}
+		}
+		fe.send(t, 0)
+		tertahan(t, fe)
+	})
+	t.Run("selagi AI menulis", func(t *testing.T) {
+		fe := setupFollow(t)
+		fe.set(t, map[string]any{"auto": true})
+		fe.now = fe.start.Add(48 * time.Hour)
+		fe.ai.during = func() { fe.set(t, map[string]any{"auto": false}) }
+		fe.draft(t, 1)
+		tertahan(t, fe)
+		fe.send(t, 0)
+	})
+}
+
+// Batas 30 hari berlaku juga untuk draft yang sudah ditulis atau disetujui.
+func TestFollowUpDraftKedaluwarsa(t *testing.T) {
+	for name, c := range map[string]struct {
+		auto, approve bool
+		days, sent    int
+	}{
+		"disetujui admin":    {approve: true, days: 90},
+		"disetujui otomatis": {auto: true, days: 90},
+		"belum ditinjau":     {days: 90},
+		"lewat sehari":       {approve: true, days: 31},
+		"tepat 30 hari":      {approve: true, days: 30, sent: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fe := setupFollow(t)
+			fe.set(t, map[string]any{"auto": c.auto})
+			fe.now = fe.start.Add(48 * time.Hour)
+			fe.draft(t, 1)
+			if c.approve {
+				fe.approve(t, fe.status(t).Drafts[0].ID, "")
+			}
+			fe.set(t, map[string]any{"enabled": false})
+			fe.now = fe.start.AddDate(0, 0, c.days)
+			fe.send(t, 0)
+			fe.set(t, map[string]any{"enabled": true})
+			fe.draft(t, 0)
+			fe.send(t, c.sent)
+			if st := fe.status(t); c.sent == 0 && (len(st.Drafts) != 0 || st.Recent[0].Status != "discarded" || !strings.Contains(st.Recent[0].Reason, "30 hari")) {
+				t.Fatalf("harus dibuang dengan alasan: %+v", st)
+			}
+		})
 	}
 }
 

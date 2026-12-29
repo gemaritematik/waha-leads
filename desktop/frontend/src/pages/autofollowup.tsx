@@ -147,6 +147,7 @@ export function AutoFollowUpPage({ onGo }: { onGo: (page: "ai" | "personas") => 
                   <option value="auto">Kirim otomatis</option>
                 </NativeSelect>
                 {cfg.auto && <p className="mt-1 text-sm text-warn">Hanya draft dengan angka atau link di luar daftar fakta yang tetap ditinjau.</p>}
+                {st.config.auto && !cfg.auto && <p className="mt-1 text-sm text-ink-3">Draft yang disetujui otomatis dan belum terkirim akan menunggu ditinjau.</p>}
               </div>
               <div>
                 <Label htmlFor="fu-scope">Leads yang di-follow up</Label>
