@@ -115,7 +115,6 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 	}
 	registerAutoSend(mux, a, adminOnly)
 	registerStats(mux, a, adminOnly)
-	registerRecap(mux, a, adminOnly)
 	registerInbox(mux, a, adminOnly)
 	registerFiles(mux, a, adminOnly)
 	registerQuickReplies(mux, a, adminOnly)

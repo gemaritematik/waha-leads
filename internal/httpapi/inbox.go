@@ -12,7 +12,7 @@ import (
 )
 
 // refuseGroup menolak kiriman ke grup: di dashboard grup hanya bisa dibaca.
-// Rekap ke grup dan MCP memakai jalurnya sendiri.
+// MCP memakai jalurnya sendiri.
 func refuseGroup(w http.ResponseWriter, to string) bool {
 	if !app.IsGroup(to) {
 		return false
