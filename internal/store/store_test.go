@@ -165,15 +165,15 @@ func TestMigrasiPenyetujuFollowUp(t *testing.T) {
 		}
 	}
 	claim(1, false) // belum ada pengaturan = Tinjau dulu
-	s.SetSetting(ctx, FollowUpKey, map[string]any{"auto": false})
+	s.SetSetting(ctx, FollowUpKey, map[string]any{"enabled": true, "auto": false})
 	claim(1, false)
-	s.SetSetting(ctx, FollowUpKey, map[string]any{"auto": true})
+	s.SetSetting(ctx, FollowUpKey, map[string]any{"enabled": true, "auto": true})
 	if err := s.HoldFollowUps(ctx, now); err != nil {
 		t.Fatal(err)
 	}
 	claim(1, true)
 	claim(1, false) // tidak diambil dua kali
-	s.SetSetting(ctx, FollowUpKey, map[string]any{"auto": false})
+	s.SetSetting(ctx, FollowUpKey, map[string]any{"enabled": true, "auto": false})
 	if err := s.HoldFollowUps(ctx, now); err != nil {
 		t.Fatal(err)
 	}
