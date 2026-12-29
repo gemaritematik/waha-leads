@@ -83,7 +83,7 @@ export function HandlerBadge({ handler: h, className }: { handler?: Handler; cla
 }
 
 /** Tombol pilihan AI / CS untuk satu leads. */
-export function HandlerSwitch({ target, info = false }: { target: HandlerRef; info?: boolean }) {
+export function HandlerSwitch({ target, info = false, inline = false }: { target: HandlerRef; info?: boolean; /** Keterangan di samping, satu baris. */ inline?: boolean }) {
   const h = useHandlers([target])(target);
   const assign = useAssign();
   const [busy, setBusy] = useState(false);
@@ -124,12 +124,12 @@ export function HandlerSwitch({ target, info = false }: { target: HandlerRef; in
   };
 
   return (
-    <div className="shrink-0">
-      <div role="radiogroup" aria-label="Dipegang" title={error || handlerInfo(h)} className={cn("inline-flex gap-0.5 rounded-[7px] border bg-paper p-0.5", error ? "border-danger" : "border-line")}>
+    <div className={inline ? "flex min-w-0 items-center gap-2.5" : ""}>
+      <div role="radiogroup" aria-label="Dipegang" title={error || handlerInfo(h)} className={cn("inline-flex shrink-0 gap-0.5 rounded-[7px] border bg-paper p-0.5", error ? "border-danger" : "border-line")}>
         {option("ai", "AI", Bot)}
         {option("cs", "CS", Headset)}
       </div>
-      {info && <p className={cn("mt-1 text-sm", error ? "text-danger" : "text-ink-3")}>{error || handlerInfo(h)}</p>}
+      {info && <p title={error || handlerInfo(h)} className={cn("text-sm", inline ? "min-w-0 truncate" : "mt-1", error ? "text-danger" : "text-ink-3")}>{error || handlerInfo(h)}</p>}
     </div>
   );
 }
