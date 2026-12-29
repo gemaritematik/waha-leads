@@ -25,12 +25,18 @@ type FollowUpConfig struct {
 	Auto      bool   `json:"auto"`
 	PersonaID int64  `json:"persona_id"`
 	Scope     string `json:"scope"` // kunci store.FollowScopes
+	// IncludeInbound: ikutkan kontak yang mengirim pesan duluan (lihat store.FollowFilter).
+	IncludeInbound bool `json:"include_inbound"`
 	// Days: hari ke berapa follow up dikirim, dihitung dari pesan terakhir kita
 	// sebelum seri dimulai. Jumlahnya = maksimal follow up.
 	Days       []int `json:"days"`
 	StartHour  int   `json:"start_hour"`
 	EndHour    int   `json:"end_hour"`
 	DailyLimit int   `json:"daily_limit"`
+}
+
+func (c FollowUpConfig) filter() store.FollowFilter {
+	return store.FollowFilter{Scope: c.Scope, Inbound: c.IncludeInbound}
 }
 
 const (
@@ -394,7 +400,7 @@ func (a *App) FollowUpDraftTick(ctx context.Context) int {
 	}
 	n := 0
 	for try := 0; try < 5 && used+n < cfg.DailyLimit && ctx.Err() == nil; try++ {
-		l, step, err := a.Store.DueFollowUp(ctx, cfg.Scope, accs, gaps, followMaxAge, a.now(), skip)
+		l, step, err := a.Store.DueFollowUp(ctx, cfg.filter(), accs, gaps, followMaxAge, a.now(), skip)
 		if err != nil {
 			if !errors.Is(err, store.ErrNotFound) {
 				a.followFail(0, err.Error(), true)
@@ -408,7 +414,7 @@ func (a *App) FollowUpDraftTick(ctx context.Context) int {
 			continue
 		}
 		f := store.FollowUp{LeadID: l.ID, Anchor: l.LastOutboundAt, Step: step, Provider: prov.Name, Model: prov.Model, Persona: persona.Name}
-		if why, err := a.Store.FollowUpBlocked(ctx, &f, cfg.Scope, a.now()); err != nil || why != "" {
+		if why, err := a.Store.FollowUpBlocked(ctx, &f, cfg.filter(), a.now()); err != nil || why != "" {
 			continue
 		}
 		msgs, err := a.Store.LeadMessages(ctx, l.ID, 20)
@@ -423,7 +429,7 @@ func (a *App) FollowUpDraftTick(ctx context.Context) int {
 			return n
 		}
 		// Kontak bisa membalas selagi AI menulis.
-		if why, err := a.Store.FollowUpBlocked(ctx, &f, cfg.Scope, a.now()); err != nil || why != "" {
+		if why, err := a.Store.FollowUpBlocked(ctx, &f, cfg.filter(), a.now()); err != nil || why != "" {
 			continue
 		}
 		f.Body, f.Reason, f.Status = text, warn, store.FollowReview
@@ -467,7 +473,7 @@ func (a *App) dropStaleDrafts(ctx context.Context, cfg FollowUpConfig) {
 		if list[i].Status != store.FollowReview {
 			continue
 		}
-		why, err := a.Store.FollowUpBlocked(ctx, &list[i], cfg.Scope, a.now())
+		why, err := a.Store.FollowUpBlocked(ctx, &list[i], cfg.filter(), a.now())
 		if err != nil || why == "" {
 			continue
 		}
@@ -550,7 +556,7 @@ func (a *App) sendFollowUp(ctx context.Context, f *store.FollowUp, cfg FollowUpC
 		fail("ditunda: riwayat chat tidak bisa dibaca: " + err.Error())
 		return true, false
 	}
-	why, err := a.Store.FollowUpBlocked(ctx, f, cfg.Scope, a.now())
+	why, err := a.Store.FollowUpBlocked(ctx, f, cfg.filter(), a.now())
 	if err != nil {
 		return true, false
 	}

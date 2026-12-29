@@ -566,6 +566,8 @@ export interface FollowUpConfig {
   auto: boolean;
   persona_id: number;
   scope: FollowScope;
+  /** Ikutkan kontak yang mengirim pesan duluan; bawaannya tidak, karena bisa chat pribadi. */
+  include_inbound: boolean;
   days: number[];
   start_hour: number;
   end_hour: number;

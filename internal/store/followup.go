@@ -295,6 +295,26 @@ var FollowScopes = map[string]string{
 const followable = `last_outbound_at > 0 AND last_outbound_at > last_inbound_at AND wa_session != ''
 	AND wa_check != 'invalid' AND (next_followup = '' OR next_followup <= ?) AND ` + notOptedOut
 
+// FollowFilter: leads yang ikut auto follow up.
+type FollowFilter struct {
+	Scope string // kunci FollowScopes
+	// Inbound: ikutkan kontak yang tercatat hanya karena mengirim pesan duluan.
+	// Tanpa ini mereka dilewati (kecuali ditandai minat), karena bisa saja chat
+	// pribadi di nomor yang sama.
+	Inbound bool
+}
+
+func (f FollowFilter) cond() (string, error) {
+	c, ok := FollowScopes[f.Scope]
+	if !ok {
+		return "", errors.New("pilihan leads tidak dikenal")
+	}
+	if !f.Inbound {
+		c += ` AND (source != 'whatsapp_masuk' OR status = 'minat')`
+	}
+	return c, nil
+}
+
 // followStep: jumlah follow up yang sudah terkirim sejak kontak terakhir membalas.
 const followStep = `(SELECT COUNT(*) FROM followups f WHERE f.lead_id = leads.id
 	AND f.status IN ('sent','uncertain') AND f.anchor > leads.last_inbound_at)`
@@ -303,10 +323,10 @@ const followStep = `(SELECT COUNT(*) FROM followups f WHERE f.lead_id = leads.id
 // (mulai 1). gaps = jeda hari sebelum follow up ke-1, ke-2, dst. Leads yang
 // pesan terakhirnya lebih lama dari maxAge hari, atau dipegang nomor di luar
 // accs, dilewati. ErrNotFound = tidak ada.
-func (s *Store) DueFollowUp(ctx context.Context, scope string, accs []Account, gaps []int, maxAge int, now time.Time, skip []int64) (*Lead, int, error) {
-	cond, ok := FollowScopes[scope]
-	if !ok {
-		return nil, 0, errors.New("pilihan leads tidak dikenal")
+func (s *Store) DueFollowUp(ctx context.Context, filter FollowFilter, accs []Account, gaps []int, maxAge int, now time.Time, skip []int64) (*Lead, int, error) {
+	cond, err := filter.cond()
+	if err != nil {
+		return nil, 0, err
 	}
 	if len(accs) == 0 {
 		return nil, 0, ErrNotFound
@@ -336,7 +356,11 @@ func (s *Store) DueFollowUp(ctx context.Context, scope string, accs []Account, g
 }
 
 // FollowUpBlocked: alasan draft tidak lagi layak dikirim, "" = masih layak.
-func (s *Store) FollowUpBlocked(ctx context.Context, f *FollowUp, scope string, now time.Time) (string, error) {
+func (s *Store) FollowUpBlocked(ctx context.Context, f *FollowUp, filter FollowFilter, now time.Time) (string, error) {
+	cond, err := filter.cond()
+	if err != nil {
+		return "", err
+	}
 	l, err := s.GetLead(ctx, f.LeadID)
 	if err != nil {
 		return "", err
@@ -346,7 +370,7 @@ func (s *Store) FollowUpBlocked(ctx context.Context, f *FollowUp, scope string, 
 		return "", err
 	}
 	var ok bool
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM leads WHERE id = ? AND `+FollowScopes[scope]+` AND `+followable+`)`, l.ID, Day(now)).Scan(&ok)
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM leads WHERE id = ? AND `+cond+` AND `+followable+`)`, l.ID, Day(now)).Scan(&ok)
 	switch {
 	case err != nil:
 		return "", err

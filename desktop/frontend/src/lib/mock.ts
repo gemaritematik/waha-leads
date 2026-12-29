@@ -108,7 +108,7 @@ let aiProviders: AIProvider[] = [
 let personas: Persona[] = [
   { id: 1, name: "Konsultan ramah", instructions: "Kamu konsultan yang hangat dan sabar. Sapa dengan nama, lanjutkan topik terakhir, lalu ajukan satu pertanyaan ringan. Maksimal 3 kalimat.", facts: "Program: [isi nama program]\nBiaya: [isi biaya]" },
 ];
-let followCfg: FollowUpConfig = { enabled: false, auto: false, persona_id: 1, scope: "semua", days: [2, 4, 7], start_hour: 8, end_hour: 20, daily_limit: 100 };
+let followCfg: FollowUpConfig = { enabled: false, auto: false, persona_id: 1, scope: "semua", include_inbound: false, days: [2, 4, 7], start_hour: 8, end_hour: 20, daily_limit: 100 };
 const mockDraft = (id: number, step: number, name: string, label: string, body: string, extra: Partial<FollowUpDraft> = {}): FollowUpDraft => ({
   id, lead_id: id, step, body, name, label, status: "review", provider: "Gemini kantor", model: "model-contoh-a", persona: "Konsultan ramah",
   created_at: now - 1800, updated_at: now - 1800, phone: `628123456789${id}`, server: "vps1", session: "nomor1", ...extra,
