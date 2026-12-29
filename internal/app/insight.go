@@ -569,6 +569,7 @@ func (a *App) RunInsight(ctx context.Context) {
 // InsightTick menganalisis beberapa leads yang punya pesan baru. Mengembalikan
 // jumlah yang berhasil.
 func (a *App) InsightTick(ctx context.Context) int {
+	a.beat(workInsight)
 	cfg, err := a.InsightConfig(ctx)
 	if err != nil || !cfg.Enabled {
 		return 0

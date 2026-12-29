@@ -202,6 +202,7 @@ var ReplyBlocks = map[string]string{
 	"bukan_leads":  "Bukan leads; pengaturan nomor ini hanya membalas leads.",
 	"dijeda":       "Auto balas untuk kontak ini dijeda.",
 	"cs":           "CS baru saja membalas chat ini.",
+	SkipLate:       "Pesannya baru sampai ke sistem lebih dari 5 menit setelah dikirim.",
 }
 
 // ---- Pengaturan nomor ----
@@ -252,6 +253,9 @@ func (s *Store) SaveReplyNumber(ctx context.Context, n ReplyNumber) error {
 // semua nomor di server itu. Yang belum terkirim diserahkan ke CS.
 func (s *Store) DeleteReplyNumber(ctx context.Context, server, session string, now time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM auto_reply_numbers WHERE server = ? AND (? = '' OR session = ?)`, server, session, session); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM webhook_seen WHERE server = ? AND (? = '' OR session = ?)`, server, session, session); err != nil {
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE auto_replies SET status = 'handover', reason = 'Nomornya dihapus sebelum sempat membalas.', updated_at = ?
@@ -821,6 +825,7 @@ func (s *Store) PurgeReplies(ctx context.Context, now time.Time, keep time.Durat
 		args []any
 	}{
 		{`DELETE FROM auto_reply_seen WHERE ts < ?`, []any{now.AddDate(0, 0, -2).Unix()}},
+		{`DELETE FROM auto_reply_skips WHERE ts < ?`, []any{now.AddDate(0, 0, -40).Unix()}},
 		{`DELETE FROM machine_sends WHERE sent_at < ?`, []any{now.AddDate(0, 0, -40).Unix()}},
 		{`DELETE FROM auto_reply_pauses WHERE until != -1 AND until < ? AND resumed_at < ?`, []any{week, now.AddDate(0, 0, -40).Unix()}},
 		{`DELETE FROM auto_replies WHERE status NOT IN ` + replyOpen + ` AND status != 'sending' AND updated_at < ?`, []any{now.Add(-keep).Unix()}},

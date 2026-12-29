@@ -13,9 +13,9 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 
 | Endpoint | Token | Tools |
 | --- | --- | --- |
-| `/mcp` | `MCP_TOKEN` | 30 tools harian |
-| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 30 tools harian + 19 tools admin |
-| `/mcp/chatgpt` | Login OAuth dengan akun admin | 30 tools harian + 6 tools kelola nomor + 9 tools AI + 1 tool template + 1 khusus widget |
+| `/mcp` | `MCP_TOKEN` | 35 tools harian |
+| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 35 tools harian + 22 tools admin |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 35 tools harian + 6 tools kelola nomor + 12 tools AI + 1 tool template + 1 khusus widget |
 
 Harian:
 
@@ -37,7 +37,11 @@ Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_num
 
 **AI di MCP.** Semua endpoint: `list_ai_providers`, `check_ai_health` (mengetes tiap penyedia dengan modelnya), `list_ai_models`, `list_personas`, dan `followup_status`. Hanya di ChatGPT dan admin: `select_ai` (pilih penyedia dan model; dites dulu, dan tidak berubah kalau gagal) dan `save_persona` (mengganti persona lama perlu `confirm=true`). API key hanya diisi dari dashboard.
 
-**Auto balas di MCP.** Semua endpoint: `auto_reply_status` dan `auto_reply_history`. Hanya di ChatGPT dan admin: `configure_auto_reply`, `toggle_auto_reply`, `test_auto_reply` (simulasi, tidak mengirim), dan `pause_auto_reply`. Perubahan yang membuat pesan terkirim tanpa ditinjau memakai dua langkah: panggilan pertama hanya menampilkan akibatnya dan `confirm_code` (10 menit, sekali pakai, hanya untuk perubahan itu). Mematikan, menjeda, dan kembali ke draft langsung berlaku.
+**Auto balas di MCP.** Semua endpoint: `auto_reply_status` dan `auto_reply_history`. Hanya di ChatGPT dan admin: `configure_auto_reply`, `toggle_auto_reply`, `test_auto_reply` (simulasi, tidak mengirim), dan `pause_auto_reply`. Perubahan yang membuat pesan terkirim tanpa ditinjau memakai dua langkah: panggilan pertama hanya menampilkan akibatnya dan `confirm_code` (10 menit, sekali pakai, hanya untuk perubahan itu). Mematikan, menjeda, dan kembali ke draft langsung berlaku. Di nomor yang sudah otomatis, mengganti persona, memperluas audience, dan memperpanjang jam aktif juga perlu persetujuan.
+
+**Monitoring AI di MCP.** Semua endpoint, hanya baca: `system_status` (semua komponen sekaligus beserta masalah dan cara memperbaikinya), `webhook_status` (webhook dan pesan pelanggan terakhir per nomor), `queue_status` (isi antrean dan alasan tidak terkirim), `ai_usage_stats` (token, biaya, latency, error), dan `get_lead_ai_status` (kenapa AI tidak membalas satu orang). Tiap komponen punya `state`: `disabled`, `paused`, `error`, `enabled` (menyala tapi sedang tidak bekerja), `running` (berjalan, belum terbukti berhasil), atau `healthy`. API key, URL webhook, dan rahasia lain tidak pernah ditampilkan.
+
+**Auto follow up di MCP.** Hanya di ChatGPT dan admin: `configure_followup`, `toggle_followup`, dan `test_followup` (simulasi, tidak mengirim). Selama mode otomatis menyala, tiap perubahan memakai `confirm_code` seperti auto balas, kecuali mematikan; begitu juga menyalakan saat masih ada draft yang sudah disetujui. `dry_run=true` di tool pengaturan auto balas dan auto follow up menampilkan sebelum dan sesudahnya tanpa mengubah apa pun. Menyetujui draft tetap di dashboard.
 
 **Intelijen leads di MCP.** Semua endpoint: `list_hot_leads` (skor dan alasannya, intent, saran), `get_lead_insight`, dan `ai_usage`. Hanya di ChatGPT dan admin: `analyze_lead`, `save_lead_memory`, dan `resolve_handover`. Hanya di admin: `audit_log`.
 

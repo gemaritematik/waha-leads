@@ -382,6 +382,9 @@ func (s *Store) DueFollowUp(ctx context.Context, filter FollowFilter, accs []Acc
 	return nil, 0, ErrNotFound
 }
 
+// FollowChanged: status, jadwal, atau hasil cek nomornya tidak lagi memenuhi syarat.
+const FollowChanged = "Status atau jadwal leads berubah."
+
 // FollowUpBlocked: alasan draft tidak lagi layak dikirim, "" = masih layak.
 // maxAge = batas umur pesan terakhir kita dalam hari, sama dengan DueFollowUp.
 func (s *Store) FollowUpBlocked(ctx context.Context, f *FollowUp, filter FollowFilter, maxAge int, now time.Time) (string, error) {
@@ -411,7 +414,7 @@ func (s *Store) FollowUpBlocked(ctx context.Context, f *FollowUp, filter FollowF
 	case l.LastOutboundAt < now.AddDate(0, 0, -maxAge).Unix():
 		return fmt.Sprintf("Kedaluwarsa: pesan terakhir kita sudah lebih dari %d hari.", maxAge), nil
 	case !ok:
-		return "Status atau jadwal leads berubah.", nil
+		return FollowChanged, nil
 	}
 	return "", nil
 }

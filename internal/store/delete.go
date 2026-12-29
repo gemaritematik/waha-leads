@@ -48,6 +48,9 @@ func (s *Store) DeleteChat(ctx context.Context, server, session, chatID, phone s
 		server, session, at.Unix(), chatID, phone, phone); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM auto_reply_skips WHERE server = ? AND session = ? AND contact IN (?, ?)`, server, session, chatID, phone); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE server = ? AND session = ? AND ts <= ?
 		AND (chat_id = ? OR (? != '' AND (chat_id IN (? || '@c.us', ? || '@s.whatsapp.net') OR lead_id = (SELECT id FROM leads WHERE phone = ?))))`,
 		server, session, at.Unix(), chatID, phone, phone, phone, phone); err != nil {
@@ -98,6 +101,9 @@ func (s *Store) DeleteLeads(ctx context.Context, ids []int64) (int, error) {
 	n := 0
 	for _, id := range ids {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE lead_id = ?`, id); err != nil {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM auto_reply_skips WHERE contact = (SELECT phone FROM leads WHERE id = ?)`, id); err != nil {
 			return 0, err
 		}
 		r, err := tx.ExecContext(ctx, `DELETE FROM leads WHERE id = ?`, id)

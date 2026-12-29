@@ -56,37 +56,8 @@ func (a *App) FollowUp(ctx context.Context) (FollowUpConfig, error) {
 }
 
 func (a *App) SetFollowUp(ctx context.Context, cfg FollowUpConfig) (FollowUpConfig, error) {
-	if _, ok := store.FollowScopes[cfg.Scope]; !ok {
-		return cfg, errors.New("pilih leads yang di-follow up")
-	}
-	if len(cfg.Days) == 0 || len(cfg.Days) > 5 {
-		return cfg, errors.New("isi 1 sampai 5 hari follow up, misalnya 2, 4, 7")
-	}
-	prev := 0
-	for _, d := range cfg.Days {
-		if d <= prev || d > 28 {
-			return cfg, errors.New("hari follow up harus berurutan naik, antara 1 dan 28")
-		}
-		prev = d
-	}
-	if err := checkHours(cfg.StartHour, cfg.EndHour, "follow up"); err != nil {
+	if err := a.checkFollowUp(ctx, cfg); err != nil {
 		return cfg, err
-	}
-	if cfg.DailyLimit < 1 || cfg.DailyLimit > 1000 {
-		return cfg, errors.New("batas draft per hari antara 1 dan 1000")
-	}
-	if cfg.PersonaID > 0 {
-		if _, err := a.Store.GetPersona(ctx, cfg.PersonaID); err != nil {
-			return cfg, errors.New("persona tidak ditemukan")
-		}
-	}
-	if cfg.Enabled {
-		if cfg.PersonaID == 0 {
-			return cfg, errors.New("pilih persona sebelum menyalakan auto follow up")
-		}
-		if _, err := a.Store.MainAIProvider(ctx); err != nil {
-			return cfg, errors.New("tambahkan penyedia AI sebelum menyalakan auto follow up")
-		}
 	}
 	a.followRetryNow()
 	if err := a.Store.SetSetting(ctx, followUpKey, cfg); err != nil {
@@ -95,6 +66,42 @@ func (a *App) SetFollowUp(ctx context.Context, cfg FollowUpConfig) (FollowUpConf
 	// Begitu pengaturan tersimpan, ClaimFollowUp sudah menolak draft yang
 	// disetujui otomatis; ini mengembalikannya ke daftar tinjau.
 	return cfg, a.Store.HoldFollowUps(ctx, a.now())
+}
+
+func (a *App) checkFollowUp(ctx context.Context, cfg FollowUpConfig) error {
+	if _, ok := store.FollowScopes[cfg.Scope]; !ok {
+		return errors.New("pilih leads yang di-follow up")
+	}
+	if len(cfg.Days) == 0 || len(cfg.Days) > 5 {
+		return errors.New("isi 1 sampai 5 hari follow up, misalnya 2, 4, 7")
+	}
+	prev := 0
+	for _, d := range cfg.Days {
+		if d <= prev || d > 28 {
+			return errors.New("hari follow up harus berurutan naik, antara 1 dan 28")
+		}
+		prev = d
+	}
+	if err := checkHours(cfg.StartHour, cfg.EndHour, "follow up"); err != nil {
+		return err
+	}
+	if cfg.DailyLimit < 1 || cfg.DailyLimit > 1000 {
+		return errors.New("batas draft per hari antara 1 dan 1000")
+	}
+	if cfg.PersonaID > 0 {
+		if _, err := a.Store.GetPersona(ctx, cfg.PersonaID); err != nil {
+			return errors.New("persona tidak ditemukan")
+		}
+	}
+	if cfg.Enabled {
+		if cfg.PersonaID == 0 {
+			return errors.New("pilih persona sebelum menyalakan auto follow up")
+		}
+		if _, err := a.Store.MainAIProvider(ctx); err != nil {
+			return errors.New("tambahkan penyedia AI sebelum menyalakan auto follow up")
+		}
+	}
+	return nil
 }
 
 // DeletePersona menolak persona yang sedang dipakai.
@@ -385,6 +392,7 @@ func (a *App) RunFollowUp(ctx context.Context) {
 // FollowUpDraftTick menulis beberapa draft untuk leads yang waktunya tiba.
 // Mengembalikan jumlah draft yang tersimpan.
 func (a *App) FollowUpDraftTick(ctx context.Context) int {
+	a.beat(workDraft)
 	cfg, err := a.FollowUp(ctx)
 	if err != nil || !cfg.Enabled || !a.followHours(cfg) {
 		return 0
@@ -516,6 +524,7 @@ func (a *App) holdFollowUps(ctx context.Context) {
 // FollowUpSendTick mengirim paling banyak satu draft per nomor, dengan jeda
 // yang sama (dan dihitung bersama) auto kirim. Mengembalikan jumlah terkirim.
 func (a *App) FollowUpSendTick(ctx context.Context) int {
+	a.beat(workSend)
 	if !a.autoRun.TryLock() {
 		return 0
 	}

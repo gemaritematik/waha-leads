@@ -64,8 +64,8 @@ func (e *ErrReplyConfirm) Error() string {
 }
 
 type replyState struct {
-	Config  ReplyConfig
-	Numbers []store.ReplyNumber
+	Config  ReplyConfig         `json:"config"`
+	Numbers []store.ReplyNumber `json:"numbers"`
 }
 
 type pendingReplyChange struct {
@@ -181,7 +181,7 @@ func (a *App) planReplyNumber(ctx context.Context, st *replyState, ch ReplyNumbe
 func armed(n store.ReplyNumber) bool { return n.Enabled && n.Auto }
 
 // sendsMore: setelah perubahan ini ada pesan yang bisa terkirim tanpa ditinjau
-// yang sebelumnya tidak bisa.
+// yang sebelumnya tidak bisa, atau isinya berasal dari persona lain.
 func sendsMore(before, after replyState) bool {
 	any := false
 	for _, n := range after.Numbers {
@@ -190,7 +190,12 @@ func sendsMore(before, after replyState) bool {
 		}
 		any = true
 		i := slices.IndexFunc(before.Numbers, func(o store.ReplyNumber) bool { return o.Server == n.Server && o.Session == n.Session })
-		if i < 0 || !armed(before.Numbers[i]) || (before.Numbers[i].Audience != store.AudienceAll && n.Audience == store.AudienceAll) {
+		if i < 0 || !armed(before.Numbers[i]) {
+			return true
+		}
+		// Lebih banyak orang, jam lebih panjang, atau isi balasan dari persona lain.
+		o := before.Numbers[i]
+		if o.Audience != store.AudienceAll && n.Audience == store.AudienceAll || n.StartHour < o.StartHour || n.EndHour > o.EndHour || n.PersonaID != o.PersonaID {
 			return true
 		}
 	}
@@ -261,23 +266,26 @@ func (a *App) saveReply(ctx context.Context, before, after replyState, n *store.
 }
 
 type ReplyPreview struct {
-	Applied     bool     `json:"diterapkan"`
-	Effects     []string `json:"yang_akan_terjadi,omitempty"`
-	ConfirmCode string   `json:"confirm_code,omitempty"`
-	Note        string   `json:"catatan,omitempty"`
+	Applied bool `json:"diterapkan"`
+	// DryRun: hanya simulasi; NeedsConfirm: kalau diterapkan sungguhan, perlu
+	// persetujuan pemilik dulu.
+	DryRun       bool     `json:"dry_run,omitempty"`
+	NeedsConfirm bool     `json:"perlu_konfirmasi,omitempty"`
+	Before       any      `json:"sebelum,omitempty"`
+	After        any      `json:"sesudah,omitempty"`
+	Effects      []string `json:"yang_akan_terjadi,omitempty"`
+	ConfirmCode  string   `json:"confirm_code,omitempty"`
+	Note         string   `json:"catatan,omitempty"`
 }
 
-// ConfigureReplyWithCode: seperti ConfigureReply, untuk MCP. Perubahan yang
-// mengaktifkan pengiriman otomatis dipratinjau dulu, lalu diterapkan kalau
-// dipanggil lagi persis sama dengan kodenya.
-func (a *App) ConfigureReplyWithCode(ctx context.Context, ch ReplyChange, code string) (*ReplyPreview, error) {
-	a.replyMu.Lock()
-	defer a.replyMu.Unlock()
-	before, after, n, err := a.planReply(ctx, ch)
-	if err != nil {
-		return nil, err
+// confirmChange memutuskan apakah perubahan before -> after boleh diterapkan
+// sekarang. Hasil nil = boleh; selain itu pratinjau untuk pemilik, dan belum
+// ada yang berubah. what membedakan kode tiap fitur. Butuh replyMu.
+func (a *App) confirmChange(what string, before, after any, code string, dry, needs bool, effects []string) (*ReplyPreview, error) {
+	if dry {
+		return &ReplyPreview{DryRun: true, NeedsConfirm: needs, Before: before, After: after, Effects: effects, Note: "Simulasi. Tidak ada yang diubah."}, nil
 	}
-	b, err := json.Marshal([]replyState{before, after})
+	b, err := json.Marshal([]any{what, before, after})
 	if err != nil {
 		return nil, err
 	}
@@ -288,21 +296,39 @@ func (a *App) ConfigureReplyWithCode(ctx context.Context, ch ReplyChange, code s
 		if !ok || now.After(p.Expires) || p.Key != string(b) {
 			return nil, errors.New("kode konfirmasi salah, sudah dipakai, kedaluwarsa, atau untuk perubahan lain; panggil lagi tanpa confirm_code untuk pratinjau baru")
 		}
-	} else if sendsMore(before, after) {
-		if code, err = randomCode(); err != nil {
-			return nil, err
+		return nil, nil
+	}
+	if !needs {
+		return nil, nil
+	}
+	if code, err = randomCode(); err != nil {
+		return nil, err
+	}
+	for k, p := range a.replyCodes {
+		if now.After(p.Expires) {
+			delete(a.replyCodes, k)
 		}
-		for k, p := range a.replyCodes {
-			if now.After(p.Expires) {
-				delete(a.replyCodes, k)
-			}
-		}
-		if a.replyCodes == nil {
-			a.replyCodes = map[string]pendingReplyChange{}
-		}
-		a.replyCodes[code] = pendingReplyChange{Key: string(b), Expires: now.Add(10 * time.Minute)}
-		return &ReplyPreview{Effects: a.replyEffects(ctx, after), ConfirmCode: code,
-			Note: "BELUM diterapkan. Tunjukkan ini ke pemilik; hanya setelah pemilik setuju, panggil lagi dengan parameter yang persis sama ditambah confirm_code. Kode berlaku 10 menit dan sekali pakai."}, nil
+	}
+	if a.replyCodes == nil {
+		a.replyCodes = map[string]pendingReplyChange{}
+	}
+	a.replyCodes[code] = pendingReplyChange{Key: string(b), Expires: now.Add(10 * time.Minute)}
+	return &ReplyPreview{NeedsConfirm: true, Effects: effects, ConfirmCode: code,
+		Note: "BELUM diterapkan. Tunjukkan ini ke pemilik; hanya setelah pemilik setuju, panggil lagi dengan parameter yang persis sama ditambah confirm_code. Kode berlaku 10 menit dan sekali pakai."}, nil
+}
+
+// ConfigureReplyWithCode: seperti ConfigureReply, untuk MCP. Perubahan yang
+// mengaktifkan pengiriman otomatis dipratinjau dulu, lalu diterapkan kalau
+// dipanggil lagi persis sama dengan kodenya. dry = pratinjau saja.
+func (a *App) ConfigureReplyWithCode(ctx context.Context, ch ReplyChange, code string, dry bool) (*ReplyPreview, error) {
+	a.replyMu.Lock()
+	defer a.replyMu.Unlock()
+	before, after, n, err := a.planReply(ctx, ch)
+	if err != nil {
+		return nil, err
+	}
+	if p, err := a.confirmChange("auto_balas", before, after, code, dry, sendsMore(before, after), a.replyEffects(ctx, after)); err != nil || p != nil {
+		return p, err
 	}
 	if err := a.saveReply(ctx, before, after, n); err != nil {
 		return nil, err
@@ -338,9 +364,21 @@ type ReplyPauseInput struct {
 	Resume  bool `json:"resume"`
 }
 
-// PauseReply menjeda atau melanjutkan auto balas, dan mengembalikan kalimat hasilnya.
-func (a *App) PauseReply(ctx context.Context, in ReplyPauseInput) (string, error) {
-	contact, who := "", ""
+type ReplyPauseResult struct {
+	Server  string `json:"server"`
+	Session string `json:"session"`
+	// Contact kosong = seluruh nomor.
+	Contact string `json:"phone,omitempty"`
+	LeadID  int64  `json:"lead_id,omitempty"`
+	Paused  bool   `json:"paused"`
+	// Until kosong = sampai dilanjutkan (kalau Paused).
+	Until   string `json:"until,omitempty"`
+	Message string `json:"message"`
+}
+
+// PauseReply menjeda atau melanjutkan auto balas.
+func (a *App) PauseReply(ctx context.Context, in ReplyPauseInput) (*ReplyPauseResult, error) {
+	contact, who, out := "", "", &ReplyPauseResult{}
 	if in.LeadID > 0 || strings.TrimSpace(in.Phone) != "" {
 		var l *store.Lead
 		var err error
@@ -352,10 +390,10 @@ func (a *App) PauseReply(ctx context.Context, in ReplyPauseInput) (string, error
 			}
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if who = "kontak ini"; l != nil {
-			contact = l.Phone
+			contact, out.LeadID = l.Phone, l.ID
 			if l.Name != "" {
 				who = l.Name
 			}
@@ -366,33 +404,37 @@ func (a *App) PauseReply(ctx context.Context, in ReplyPauseInput) (string, error
 	}
 	acc, err := a.LeadAccount(in.Server, in.Session)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if acc[1] == "" {
-		return "", errors.New("sebutkan session (nomor WhatsApp) yang dijeda")
+		return nil, errors.New("sebutkan session (nomor WhatsApp) yang dijeda")
 	}
+	out.Server, out.Session, out.Contact = acc[0], acc[1], contact
 	number := acc[0] + "/" + acc[1]
 	if who == "" {
 		who = "semua kontak"
 	}
 	if in.Resume {
 		if err := a.Store.ResumeReply(ctx, acc[0], acc[1], contact, a.now()); err != nil {
-			return "", err
+			return nil, err
 		}
-		return fmt.Sprintf("Auto balas untuk %s di nomor %s dilanjutkan.", who, number), nil
+		out.Message = fmt.Sprintf("Auto balas untuk %s di nomor %s dilanjutkan.", who, number)
+		return out, nil
 	}
 	if in.Minutes < 0 || in.Minutes > 365*24*60 {
-		return "", errors.New("lama jeda antara 1 menit dan 365 hari; 0 = sampai dilanjutkan")
+		return nil, errors.New("lama jeda antara 1 menit dan 365 hari; 0 = sampai dilanjutkan")
 	}
 	until, label := int64(-1), "sampai dilanjutkan"
 	if in.Minutes > 0 {
 		t := a.now().Add(time.Duration(in.Minutes) * time.Minute)
+		out.Until = at(t.Unix())
 		until, label = t.Unix(), "sampai "+t.In(WIB).Format("2006-01-02 15:04")+" WIB"
 	}
 	if err := a.Store.PauseReply(ctx, acc[0], acc[1], contact, until, "Dijeda manual.", a.now()); err != nil {
-		return "", err
+		return nil, err
 	}
-	return fmt.Sprintf("Auto balas untuk %s di nomor %s dijeda %s.", who, number, label), nil
+	out.Paused, out.Message = true, fmt.Sprintf("Auto balas untuk %s di nomor %s dijeda %s.", who, number, label)
+	return out, nil
 }
 
 // ---- Draft ----

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -60,14 +61,29 @@ func registerAutoReply(s *server.MCPServer, a *app.App) {
 	s.AddTool(mcp.NewTool("auto_reply_status",
 		mcp.WithDescription("Status auto balas (AI menjawab pesan pelanggan yang baru masuk; berbeda dari auto follow up): menyala atau tidak, pengaturan tiap nomor WhatsApp, "+
 			"draft yang menunggu ditinjau (open), pesan yang perlu dijawab CS beserta alasannya (needs_human), kontak dan nomor yang dijeda (paused), dan pemakaian AI hari ini. "+
-			"mode draft = ditinjau dulu, otomatis = langsung terkirim. audience leads = hanya leads, semua = siapa pun yang chat."),
+			"mode draft = ditinjau dulu, otomatis = langsung terkirim. audience leads = hanya leads, semua = siapa pun yang chat. "+
+			"health = keadaan umum dan tiap nomor, AI dan modelnya, serta waktu webhook dan balasan terakhir."+stateHelp),
+		mcp.WithString("server", mcp.Description("Hanya nomor di server ini.")),
+		mcp.WithString("session", mcp.Description("Hanya nomor (sesi) ini. Kosong = semua.")),
 		mcp.WithReadOnlyHintAnnotation(true),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		st, err := a.ReplyStatus(ctx)
 		if err != nil {
 			return errResult(err)
 		}
-		return jsonResult(map[string]any{"config": st.Config, "numbers": st.Numbers, "ai_today": st.AIToday,
+		acc := accountArg(req)
+		health, err := a.ReplyHealth(ctx, st, acc)
+		if err != nil {
+			return errResult(err)
+		}
+		out := func(server, session string) bool {
+			return acc.Server != "" && server != acc.Server || acc.Session != "" && session != acc.Session
+		}
+		reply := func(r store.Reply) bool { return out(r.Server, r.Session) }
+		st.Numbers = slices.DeleteFunc(st.Numbers, func(n app.ReplyNumberStatus) bool { return out(n.Server, n.Session) })
+		st.Open, st.NeedsHuman = slices.DeleteFunc(st.Open, reply), slices.DeleteFunc(st.NeedsHuman, reply)
+		st.Paused = slices.DeleteFunc(st.Paused, func(p store.ReplyPause) bool { return out(p.Server, p.Session) })
+		return structured(map[string]any{"health": health, "config": st.Config, "numbers": st.Numbers, "ai_today": st.AIToday,
 			"open_total": len(st.Open), "open": clip(st.Open, maxReplyList),
 			"needs_human_total": len(st.NeedsHuman), "needs_human": clip(st.NeedsHuman, maxReplyList),
 			"paused_total": len(st.Paused), "paused": clip(st.Paused, 50)})
@@ -93,7 +109,7 @@ func registerAutoReply(s *server.MCPServer, a *app.App) {
 		if err != nil {
 			return errResult(err)
 		}
-		return jsonResult(map[string]any{"entries": list})
+		return structured(map[string]any{"entries": list})
 	})
 }
 
@@ -105,18 +121,22 @@ func registerAutoReplyActions(s *server.MCPServer, a *app.App) {
 	optNumber := mcp.WithString("session", mcp.Description("Nama sesi (nomor WhatsApp) dari auto_reply_status."))
 	code := mcp.WithString("confirm_code", mcp.Description("Kode dari panggilan pertama, hanya setelah pemilik setuju."))
 	apply := func(ctx context.Context, req mcp.CallToolRequest, ch app.ReplyChange) (*mcp.CallToolResult, error) {
-		res, err := a.ConfigureReplyWithCode(ctx, ch, strings.TrimSpace(req.GetString("confirm_code", "")))
+		dry, err := dryRun(req)
+		if err != nil {
+			return errResult(err)
+		}
+		res, err := a.ConfigureReplyWithCode(ctx, ch, strings.TrimSpace(req.GetString("confirm_code", "")), dry)
 		if err != nil {
 			return errResult(err)
 		}
 		if !res.Applied {
-			return jsonResult(res)
+			return structured(res)
 		}
 		st, err := a.ReplyStatus(ctx)
 		if err != nil {
 			return errResult(fmt.Errorf("perubahan tersimpan, tapi statusnya tidak terbaca: %w", err))
 		}
-		return jsonResult(map[string]any{"diterapkan": true, "config": st.Config, "numbers": st.Numbers})
+		return structured(map[string]any{"diterapkan": true, "config": st.Config, "numbers": st.Numbers})
 	}
 
 	s.AddTool(mcp.NewTool("configure_auto_reply",
@@ -135,7 +155,7 @@ func registerAutoReplyActions(s *server.MCPServer, a *app.App) {
 		mcp.WithNumber("max_per_hour", mcp.Description("Umum: batas balasan otomatis per kontak per jam, pencegah bot saling membalas. Bawaan 10.")),
 		mcp.WithNumber("max_per_day", mcp.Description("Umum: batas balasan otomatis per kontak per 24 jam. Bawaan 30.")),
 		mcp.WithNumber("ai_per_day", mcp.Description("Umum: batas permintaan AI per hari untuk semua nomor. Bawaan 300.")),
-		code, mcp.WithDestructiveHintAnnotation(true),
+		optDryRun, code, mcp.WithDestructiveHintAnnotation(true),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var ch app.ReplyChange
 		n := app.ReplyNumberChange{Server: req.GetString("server", ""), Session: strings.TrimSpace(req.GetString("session", ""))}
@@ -189,7 +209,7 @@ func registerAutoReplyActions(s *server.MCPServer, a *app.App) {
 		mcp.WithDescription("Nyalakan atau matikan auto balas. Tanpa session: saklar umum untuk semua nomor. Dengan session: satu nomor. Pesan hanya dibalas kalau keduanya menyala. "+
 			"Mematikan berlaku seketika; yang belum terkirim diserahkan ke CS."+replyConfirm+onlyOnRequest),
 		mcp.WithBoolean("enabled", mcp.Required(), mcp.Description("true = nyalakan, false = matikan.")),
-		optServer, optNumber, code, mcp.WithDestructiveHintAnnotation(true),
+		optServer, optNumber, optDryRun, code, mcp.WithDestructiveHintAnnotation(true),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		on, err := optArg[bool](req, "enabled", "true atau false")
 		if err == nil && on == nil {
@@ -228,7 +248,7 @@ func registerAutoReplyActions(s *server.MCPServer, a *app.App) {
 		if err != nil {
 			return errResult(err)
 		}
-		return jsonResult(out)
+		return structured(out)
 	})
 
 	s.AddTool(mcp.NewTool("pause_auto_reply",
@@ -264,10 +284,10 @@ func registerAutoReplyActions(s *server.MCPServer, a *app.App) {
 			in.Minutes = *minutes
 		}
 		in.Resume = resume != nil && *resume
-		text, err := a.PauseReply(ctx, in)
+		res, err := a.PauseReply(ctx, in)
 		if err != nil {
 			return errResult(err)
 		}
-		return mcp.NewToolResultText(text), nil
+		return structured(res)
 	})
 }
