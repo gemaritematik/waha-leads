@@ -460,11 +460,30 @@ func (a *App) ConfirmSend(ctx context.Context, code string) (*waha.Message, *pen
 			msg.ID = "lokal-" + p.File.ID
 		}
 		keepErr = a.keepFile(ctx, p, msg)
-	} else if msg, err = c.SendText(ctx, p.Session, p.ChatID, p.Text); err != nil {
-		if waha.MaybeSent(err) {
-			err = &maybeSentError{err}
+	} else {
+		var machine int64
+		if p.Auto {
+			// Supaya auto balas tidak mengiranya CS yang mengambil alih.
+			if machine, err = a.Store.StartMachineSend(ctx, p.Server, p.Session, p.Text, a.now()); err != nil {
+				return nil, nil, err
+			}
 		}
-		return nil, nil, err
+		msg, err = c.SendText(ctx, p.Session, p.ChatID, p.Text)
+		if p.Auto && (err == nil && msg.ID != "" || err != nil && !waha.MaybeSent(err)) {
+			id := ""
+			if err == nil {
+				id = msg.ID
+			}
+			if merr := a.Store.EndMachineSend(context.WithoutCancel(ctx), machine, id); merr != nil {
+				slog.Warn("kiriman otomatis gagal dicatat", "error", merr)
+			}
+		}
+		if err != nil {
+			if waha.MaybeSent(err) {
+				err = &maybeSentError{err}
+			}
+			return nil, nil, err
+		}
 	}
 	a.recordSent(ctx, p, msg)
 	a.humanReplied(ctx, msg.ID, store.Message{Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: a.now().Unix()}, phone.FromChatID(p.ChatID))

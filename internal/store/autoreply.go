@@ -89,6 +89,16 @@ CREATE TABLE IF NOT EXISTS auto_reply_pauses (
 	updated_at INTEGER NOT NULL,
 	PRIMARY KEY (server, session, contact)
 );
+
+-- Kiriman auto kirim dan auto follow up: pesan mesin, bukan CS yang mengambil alih.
+CREATE TABLE IF NOT EXISTS machine_sends (
+	server  TEXT NOT NULL,
+	session TEXT NOT NULL,
+	body    TEXT NOT NULL,
+	msg_key TEXT NOT NULL DEFAULT '',
+	sent_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS machine_sends_at ON machine_sends(server, session, sent_at);
 CREATE INDEX IF NOT EXISTS messages_chat ON messages(server, session, chat_id, ts);
 
 UPDATE auto_replies SET status = 'uncertain', reason = 'Server berhenti saat mengirim; cek chatnya.' WHERE status = 'sending';
@@ -132,6 +142,30 @@ const ownReply = `EXISTS (SELECT 1 FROM auto_replies r WHERE r.server = m.server
 	AND ((r.sent_key != '' AND r.sent_key = m.msg_key) OR
 		(r.sent_at > 0 AND r.sent_at BETWEEN m.ts - 600 AND m.ts + 600 AND trim(r.body) = trim(m.body))))`
 
+// machineSend: m adalah kiriman auto kirim atau auto follow up. Dicatat sebelum
+// dikirim, jadi dikenali juga kalau webhook-nya datang lebih dulu.
+const machineSend = `EXISTS (SELECT 1 FROM machine_sends x WHERE x.server = m.server AND x.session = m.session
+	AND ((x.msg_key != '' AND x.msg_key = m.msg_key) OR (x.sent_at BETWEEN m.ts - 600 AND m.ts + 600 AND trim(x.body) = trim(m.body))))`
+
+// StartMachineSend mencatat kiriman mesin yang akan dikirim.
+func (s *Store) StartMachineSend(ctx context.Context, server, session, body string, at time.Time) (int64, error) {
+	r, err := s.db.ExecContext(ctx, `INSERT INTO machine_sends (server, session, body, sent_at) VALUES (?, ?, ?, ?)`, server, session, body, at.Unix())
+	if err != nil {
+		return 0, err
+	}
+	return r.LastInsertId()
+}
+
+// EndMachineSend melengkapi ID pesannya. wahaID kosong = pasti tidak terkirim.
+func (s *Store) EndMachineSend(ctx context.Context, id int64, wahaID string) error {
+	if wahaID == "" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM machine_sends WHERE rowid = ?`, id)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE machine_sends SET msg_key = ? WHERE rowid = ?`, waha.MessageKey(wahaID), id)
+	return err
+}
+
 // replyBlock: alasan pertama balasan j tidak boleh jalan, ” = boleh. Dipakai
 // saat pesan masuk, sebelum bertanya ke AI, dan di perintah yang mengambil
 // giliran kirim, supaya aturannya tidak pernah berbeda. Butuh @now.
@@ -150,14 +184,14 @@ var replyBlock = `(CASE
 const replyAudience = `(EXISTS (SELECT 1 FROM auto_reply_numbers n WHERE n.server = j.server AND n.session = j.session AND n.audience = 'semua')
 	OR EXISTS (SELECT 1 FROM leads l WHERE l.id = j.lead_id AND (l.source != 'whatsapp_masuk' OR l.status IN ('minat','deal'))))`
 
-// lastHumanAt: waktu pesan terakhir kita di chat ini yang bukan dari auto balas,
-// dalam masa jeda ambil alih dan setelah terakhir dilanjutkan. 0 = tidak ada.
+// lastHumanAt: waktu pesan terakhir CS di chat ini (bukan auto balas, auto kirim,
+// atau auto follow up), dalam masa jeda ambil alih dan setelah terakhir dilanjutkan. 0 = tidak ada.
 // Pesan tanpa isi dilewati karena bisa berupa pemberitahuan sistem WhatsApp.
 var lastHumanAt = `COALESCE((SELECT MAX(m.ts) FROM messages m WHERE m.from_me = 1 AND m.server = j.server AND m.session = j.session
 	AND (m.lead_id = j.lead_id OR m.chat_id IN (j.chat_id, j.contact || '@c.us', j.contact || '@s.whatsapp.net'))
 	AND m.ts > @now - 60 * ` + replySetting("human_pause_minutes", "720") + `
 	AND m.ts > COALESCE((SELECT p.resumed_at FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact = j.contact), 0)
-	AND m.body != '' AND NOT ` + ownReply + `), 0)`
+	AND m.body != '' AND NOT ` + ownReply + ` AND NOT ` + machineSend + `), 0)`
 
 // ReplyBlocks: arti kode penghalang untuk orang.
 var ReplyBlocks = map[string]string{
@@ -428,9 +462,12 @@ func (s *Store) HumanReplied(ctx context.Context, wahaID string, contact string,
 	args := []any{sql.Named("server", m.Server), sql.Named("session", m.Session), sql.Named("contact", contact), sql.Named("chat", m.ChatID),
 		sql.Named("lead", nullID(leadID)), sql.Named("now", now.Unix()), sql.Named("key", key), sql.Named("body", m.Body), sql.Named("ts", m.TS)}
 	const msg = `(SELECT @server AS server, @session AS session, @key AS msg_key, @body AS body, @ts AS ts) m`
-	var own bool
-	if err := tx.QueryRowContext(ctx, `SELECT `+ownReply+` FROM `+msg, args...).Scan(&own); err != nil {
+	var own, machine bool
+	if err := tx.QueryRowContext(ctx, `SELECT `+ownReply+`, `+machineSend+` FROM `+msg, args...).Scan(&own, &machine); err != nil {
 		return false, err
+	}
+	if machine && !own {
+		return false, nil
 	}
 	if own {
 		// Webhook-nya membuktikan pesannya terkirim, juga kalau jawaban WAHA tidak sampai.
@@ -784,6 +821,7 @@ func (s *Store) PurgeReplies(ctx context.Context, now time.Time, keep time.Durat
 		args []any
 	}{
 		{`DELETE FROM auto_reply_seen WHERE ts < ?`, []any{now.AddDate(0, 0, -2).Unix()}},
+		{`DELETE FROM machine_sends WHERE sent_at < ?`, []any{now.AddDate(0, 0, -40).Unix()}},
 		{`DELETE FROM auto_reply_pauses WHERE until != -1 AND until < ? AND resumed_at < ?`, []any{week, now.AddDate(0, 0, -40).Unix()}},
 		{`DELETE FROM auto_replies WHERE status NOT IN ` + replyOpen + ` AND status != 'sending' AND updated_at < ?`, []any{now.Add(-keep).Unix()}},
 	} {

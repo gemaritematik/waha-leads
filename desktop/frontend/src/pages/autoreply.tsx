@@ -516,7 +516,7 @@ function Limits({ config, busy, onSave }: { config: ReplyConfig; busy: boolean; 
         <div>
           <Label htmlFor="ar-pause">Diam setelah CS membalas (jam)</Label>
           <Input id="ar-pause" type="number" min={0.5} max={720} step={0.5} value={c.human_pause_minutes / 60} onChange={(e) => setC({ ...c, human_pause_minutes: Math.round(Number(e.target.value) * 60) })} />
-          <p className="mt-1 text-sm text-ink-3">Berlaku per kontak, juga setelah Auto kirim dan Auto follow up.</p>
+          <p className="mt-1 text-sm text-ink-3">Berlaku per kontak, dihitung dari pesan CS terakhir. Auto kirim dan Auto follow up tidak dihitung.</p>
         </div>
         <div>
           <Label htmlFor="ar-hour">Maks balasan per kontak per jam</Label>

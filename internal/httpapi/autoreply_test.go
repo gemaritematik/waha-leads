@@ -349,33 +349,57 @@ func TestAutoBalasCSAmbilAlih(t *testing.T) {
 	}
 }
 
-// Follow up dan auto kirim juga pesan keluar yang bukan dari auto balas.
-func TestAutoBalasBerhentiSetelahFollowUp(t *testing.T) {
-	re := setupReply(t, true)
-	re.say("Halo Bu Rina, apa kabar?")
-	re.now = re.start.Add(48 * time.Hour)
-	re.set(t, map[string]any{"enabled": true, "auto": true})
-	re.draft(t, 1)
-	re.send(t, 1)
-	if p := re.state(t).Paused; len(p) != 1 || p[0].LeadID != re.lead.ID || p[0].Name != "Ibu Rina" {
-		t.Fatalf("jeda: %+v", p)
+// Auto follow up dan auto kirim adalah mesin, bukan CS: leads yang membalasnya
+// tetap dijawab, juga kalau webhook kirimannya datang sebelum tercatat. CS yang
+// menulis setelahnya tetap mengambil alih.
+func TestAutoBalasSetelahKirimanMesin(t *testing.T) {
+	for name, prepare := range map[string]func(re *replyEnv){
+		"auto follow up": func(re *replyEnv) {
+			re.say("Halo Bu Rina, apa kabar?")
+			re.now = re.start.Add(48 * time.Hour)
+			re.set(t, map[string]any{"enabled": true, "auto": true})
+			re.draft(t, 1)
+			re.duringSend(func() { re.out(t, "GEMA", "Halo Bu Rina, apa kabar?") })
+			re.send(t, 1)
+		},
+		"auto kirim": func(re *replyEnv) {
+			ctx := context.Background()
+			re.lead.Phone = "6281234500099"
+			re.app.Store.ImportLeads(ctx, []store.Lead{{Phone: re.lead.Phone, Name: "Pak Joko", Draft: "Halo Pak Joko"}})
+			re.now = time.Date(2026, 12, 4, 10, 0, 0, 0, app.WIB)
+			if _, err := re.app.SetAutoSend(ctx, app.AutoSendConfig{Enabled: true, Numbers: []app.AutoSendNumber{{Account: store.Account{Server: "vps1", Session: "nomor1"}}}, IntervalMinutes: 60, StartHour: 8, EndHour: 20}); err != nil {
+				t.Fatal(err)
+			}
+			re.duringSend(func() { re.out(t, "GEMA", "Halo Pak Joko") })
+			if n := re.app.AutoSendTick(ctx); n != 1 {
+				t.Fatalf("auto kirim: %d", n)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			re := setupReply(t, true)
+			prepare(re)
+			re.waha.mu.Lock()
+			re.waha.onCall = nil
+			re.waha.mu.Unlock()
+			re.out(t, "GEMA2", re.kiriman()[0]["text"].(string)) // webhook susulan dengan ID lain
+			if p := re.state(t).Paused; len(p) != 0 {
+				t.Fatalf("kiriman mesin tidak boleh menjeda: %+v", p)
+			}
+			re.say(answer("Senang mendengarnya.", nil))
+			re.now = re.now.Add(time.Minute)
+			re.in(t, "A", "baik kak, ini apa ya?")
+			re.tick(20 * time.Second)
+			re.wantSent(t, 2)
+			re.out(t, "CS", "saya Sari, saya bantu ya")
+			re.in(t, "B", "oke")
+			re.tick(20 * time.Second)
+			re.wantSent(t, 2)
+			if len(re.state(t).Paused) != 1 {
+				t.Fatal("CS yang menulis harus menjeda")
+			}
+		})
 	}
-	n := re.asked()
-	re.in(t, "A", "baik kak")
-	re.tick(20 * time.Second)
-	re.wantSent(t, 1)
-	if re.asked() != n {
-		t.Fatal("AI tidak perlu dipanggil")
-	}
-	// Dilanjutkan orang: pesan berikutnya dibalas.
-	re.say(answer("Senang mendengarnya, Bu.", nil))
-	if code := re.call("POST", "/api/autoreply/pause", map[string]any{"lead_id": re.lead.ID, "resume": true}, nil); code != 200 {
-		t.Fatalf("lanjutkan: %d", code)
-	}
-	re.now = re.now.Add(time.Second)
-	re.in(t, "B", "gimana kabarnya?")
-	re.tick(20 * time.Second)
-	re.wantSent(t, 2)
 }
 
 func TestAutoBalasPesanDobel(t *testing.T) {

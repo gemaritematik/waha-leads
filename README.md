@@ -113,7 +113,7 @@ AI menjawab pesan pelanggan yang baru masuk lewat webhook, terpisah dari auto fo
 | Yang dibalas | Hanya leads | Leads impor, atau berstatus Minat/Closing. *Semua orang* ikut mengirim chat pribadi di nomor itu ke penyedia AI |
 | Jeda / paling lama menunggu | 20 / 90 detik | Pesan beruntun digabung jadi satu balasan; tiap pesan mengulang jeda sampai batas tunggunya |
 | Jam aktif | Sepanjang hari | Di luar jam ini pesannya masuk daftar *Perlu dijawab CS* |
-| Diam setelah CS membalas | 12 jam | Berlaku untuk semua pesan keluar yang bukan dari auto balas: HP, dashboard, MCP, auto kirim, dan auto follow up |
+| Diam setelah CS membalas | 12 jam | Berlaku untuk pesan yang ditulis orang dari HP, dashboard, atau MCP. Auto kirim dan auto follow up tidak dihitung, jadi leads yang membalasnya tetap dijawab |
 | Batas per kontak | 10 per jam, 30 per hari | Lewat dari ini dianggap bot: dijeda dan diserahkan ke CS |
 | Batas permintaan AI | 300 per hari | Untuk semua nomor |
 
