@@ -10,6 +10,7 @@ const USER_KEY = "waha-leads.username";
 // Sama dengan konstanta di api.ts; ditulis ulang supaya tidak ada impor melingkar.
 const SESSION_EXPIRED = "SESSION_EXPIRED";
 const UNREACHABLE = "UNREACHABLE:";
+const CONFIRM_AUTO = "CONFIRM_AUTO:";
 
 // Rilis lama menyimpan token per tab: pindahkan supaya yang sedang masuk tidak
 // perlu login ulang.
@@ -58,7 +59,8 @@ async function request<T>(method: string, path: string, body?: unknown, auth = t
   }
   if (!resp.ok) {
     try {
-      const e = JSON.parse(raw) as { error?: string; unreachable?: boolean };
+      const e = JSON.parse(raw) as { error?: string; unreachable?: boolean; confirm_required?: boolean; effects?: string[] };
+      if (e.confirm_required) throw CONFIRM_AUTO + (e.effects ?? []).join("\n");
       if (e.error) throw e.unreachable ? UNREACHABLE + e.error : e.error;
     } catch (thrown) {
       if (typeof thrown === "string") throw thrown;
@@ -226,6 +228,15 @@ export const webApi: Api = {
   SetFollowUp: (cfg) => request("PUT", "/api/followup", cfg),
   ApproveFollowUp: (id, body) => request("POST", `/api/followup/drafts/${id}/approve`, { body }),
   DiscardFollowUp: (id) => request("POST", `/api/followup/drafts/${id}/discard`),
+  AutoReplyStatus: () => request("GET", "/api/autoreply"),
+  SetAutoReply: (change, confirm) => request("PUT", "/api/autoreply", { ...change, confirm_auto: confirm }),
+  PauseAutoReply: (input) => request("POST", "/api/autoreply/pause", input),
+  ApproveReply: (id, body) => request("POST", `/api/autoreply/drafts/${id}/approve`, { body }),
+  DiscardReply: (id) => request("POST", `/api/autoreply/drafts/${id}/discard`),
+  AutoReplyHistory: (before) => request("GET", `/api/autoreply/history?before=${before}`),
+  TestAutoReply: (input) => request("POST", "/api/autoreply/test", input),
+  ChatReplyState: (server, session, leadId) =>
+    request("GET", `/api/autoreply/chat?server=${enc(server)}&session=${enc(session)}&lead_id=${leadId}`),
   ApplyDrafts: (input) => request("POST", "/api/leads/drafts", input),
   DeleteLeads: (ids) => request("POST", "/api/leads/delete", { lead_ids: ids }),
   AssignLeads: (input) => request("POST", "/api/leads/assign", input),

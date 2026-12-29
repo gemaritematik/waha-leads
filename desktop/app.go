@@ -596,8 +596,14 @@ func (a *App) request(base, tok, method, path string, body, out any) error {
 		var e struct {
 			Error       string `json:"error"`
 			Unreachable bool   `json:"unreachable"`
+			// Auto balas: perubahan yang mengaktifkan pengiriman otomatis.
+			ConfirmRequired bool     `json:"confirm_required"`
+			Effects         []string `json:"effects"`
 		}
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+			if e.ConfirmRequired {
+				return errors.New("CONFIRM_AUTO:" + strings.Join(e.Effects, "\n"))
+			}
 			if e.Unreachable {
 				// Ditandai supaya tampilan bisa menawarkan "simpan tanpa tes".
 				return errors.New(ErrUnreachablePrefix + e.Error)

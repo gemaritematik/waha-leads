@@ -40,16 +40,27 @@ func auditTools(a *app.App, actor string, tools func(name string) *server.Server
 				}
 			}
 			detail := ""
-			if name == "send_message" || name == "delete_session" {
+			if name == "send_message" || name == "delete_session" || name == "configure_auto_reply" || name == "toggle_auto_reply" {
 				detail = "pratinjau"
 				if req.GetString("confirm_code", "") != "" {
 					detail = "dikonfirmasi"
+				} else if strings.HasSuffix(name, "_auto_reply") && appliedNow(res) {
+					detail = "diterapkan"
 				}
 			}
 			a.Audit(ctx, actor, name, strings.Join(target, " "), err == nil && (res == nil || !res.IsError), detail)
 			return res, err
 		}
 	}
+}
+
+// appliedNow: perubahan auto balas langsung diterapkan, bukan pratinjau.
+func appliedNow(res *mcp.CallToolResult) bool {
+	if res == nil || len(res.Content) == 0 {
+		return false
+	}
+	t, ok := res.Content[0].(mcp.TextContent)
+	return ok && strings.Contains(t.Text, `"diterapkan": true`)
 }
 
 func leadID(req mcp.CallToolRequest) (int64, error) {

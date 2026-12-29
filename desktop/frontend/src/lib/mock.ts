@@ -1,7 +1,7 @@
 // Data contoh untuk mengerjakan tampilan di browser. Semua nama dan nomor fiktif.
 import {
   type QuickReply, SavedFile, STATUSES, queueable, renderTemplate } from "./api";
-import type { InsightConfig, InsightStatus, LeadInsight, AIPreset, AIProvider, FollowUpConfig, FollowUpDraft, FollowUpStatus, Persona, Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, RecapConfig, ServerInfo, Status, Template } from "./api";
+import type { AutoReply, ReplyConfig, ReplyNumber, ReplyPause, ReplyStatus, InsightConfig, InsightStatus, LeadInsight, AIPreset, AIProvider, FollowUpConfig, FollowUpDraft, FollowUpStatus, Persona, Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, RecapConfig, ServerInfo, Status, Template } from "./api";
 
 const now = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -140,6 +140,31 @@ const followStatus = (): FollowUpStatus => ({
   drafts: followDrafts.filter((d) => ["review", "approved", "sending"].includes(d.status)),
   recent: followDrafts.filter((d) => ["sent", "discarded", "uncertain"].includes(d.status)),
   draft_today: 3,
+});
+let replyCfg: ReplyConfig = { enabled: false, human_pause_minutes: 720, max_per_hour: 10, max_per_day: 30, ai_per_day: 300 };
+const mockReplyNumber = (session: string, phone: string, extra: Partial<ReplyNumber> = {}): ReplyNumber => ({
+  server: "vps1", session, phone, enabled: false, auto: false, persona_id: 0, persona: "", audience: "leads", delay_seconds: 20, max_wait_seconds: 90, start_hour: 0, end_hour: 24, active: false, sent_today: 0, ...extra,
+});
+let replyNumbers: ReplyNumber[] = [mockReplyNumber("nomor1", "6281200000001", { persona_id: 1, enabled: true, sent_today: 4 }), mockReplyNumber("nomor2", "6281200000002")];
+const mockReply = (id: number, lead: number, name: string, incoming: string, body: string, extra: Partial<AutoReply> = {}): AutoReply => ({
+  id, lead_id: lead, name, incoming, body, status: "review", server: "vps1", session: "nomor1", phone: `628123456789${lead}`, messages: incoming.split("\n").length, manual: false, handled: false, persona: "Konsultan ramah", model: "model-contoh-a",
+  tokens_in: 1240, tokens_out: 96, cost_usd: 0.0006, latency_ms: 1800, last_ts: now - 900, created_at: now - 900, ...extra,
+});
+let replies: AutoReply[] = [
+  mockReply(5, 1, "Ibu Rina", "halo kak\nmau tanya\nada kelas hari Sabtu?", "Halo Bu Rina, ada ya. Untuk anaknya kelas berapa, Bu?"),
+  mockReply(4, 2, "Dimas", "bisa kurang ga harganya?", "Coba saya tanyakan ke tim dulu ya, Dimas.", { status: "handover", reason: "Menawar harga." }),
+  mockReply(3, 3, "Bapak Anton", "gurunya siapa saja?", "", { status: "handover", reason: "AI tidak tahu jawabannya.", last_ts: now - 5400 }),
+  mockReply(2, 4, "Ibu Sari", "makasih infonya", "Sama-sama Bu Sari, kabari kami kalau ada yang ingin ditanyakan ya.", { status: "sent", last_ts: now - 7200, sent_at: now - 7175 }),
+  mockReply(1, 5, "Ibu Wati", "alamatnya di mana?", "", { status: "handover", handled: true, reason: "AI gagal menjawab.", error: "Gemini kantor: batas pemakaian atau kuota tercapai (429)", tokens_in: 0, tokens_out: 0, cost_usd: null, latency_ms: 400, last_ts: now - 90000 }),
+];
+let replyPauses: ReplyPause[] = [{ server: "vps1", session: "nomor1", contact: "6281234567894", lead_id: 4, name: "Ibu Sari", until: now + 5 * H, reason: "CS membalas sendiri." }];
+const replyStatus = (): ReplyStatus => ({
+  config: { ...replyCfg },
+  numbers: replyNumbers.map((n) => ({ ...n, persona: personas.find((p) => p.id === n.persona_id)?.name ?? "", active: replyCfg.enabled && n.enabled, problem: n.enabled && !replyCfg.enabled ? "Auto balas dimatikan." : undefined })),
+  open: replies.filter((r) => ["waiting", "writing", "ready", "review", "approved", "sending"].includes(r.status)),
+  needs_human: replies.filter((r) => ["handover", "uncertain"].includes(r.status) && !r.handled),
+  paused: replyPauses,
+  ai_today: 6,
 });
 let autosend: AutoSendConfig = { enabled: false, numbers: [{ Server: "vps1", Session: "nomor1" }, { Server: "vps1", Session: "nomor2", interval_minutes: 120, interval_max_minutes: 180, start_hour: 10, end_hour: 22 }], interval_minutes: 60, interval_max_minutes: 90, start_hour: 8, end_hour: 20 };
 let recap: RecapConfig = { enabled: false, server: "vps1", session: "nomor1", backups: [{ Server: "vps1", Session: "nomor2" }], chat_ids: ["120363000000000000@g.us"], start_hour: 5, end_hour: 21 };
@@ -705,6 +730,58 @@ export const mockApi: Api = {
   DiscardFollowUp: async (id) => {
     followDrafts = followDrafts.map((d) => (d.id === id ? { ...d, status: "discarded", reason: "Dibuang admin.", updated_at: now } : d));
     await wait(null);
+  },
+  AutoReplyStatus: () => wait(replyStatus()),
+  SetAutoReply: async (change, confirm) => {
+    await wait(null);
+    const { number, ...general } = change;
+    const cfg = { ...replyCfg, ...general };
+    const next = replyNumbers.map((n) => (number && n.session === number.session ? { ...n, ...number } : n));
+    if (next.some((n) => n.enabled && !n.persona_id)) throw "pilih persona untuk nomor ini sebelum menyalakannya";
+    const armed = next.filter((n) => n.enabled && n.auto);
+    const more = armed.some((n) => {
+      const old = replyNumbers.find((o) => o.session === n.session)!;
+      return !(old.enabled && old.auto) || (old.audience === "leads" && n.audience === "semua");
+    });
+    if (!confirm && (more || (armed.length > 0 && cfg.enabled && !replyCfg.enabled))) {
+      throw "CONFIRM_AUTO:" + armed.map((n) => `Nomor ${n.session} membalas ${n.audience === "semua" ? "SEMUA orang yang chat, termasuk chat pribadi" : "leads saja"} secara otomatis TANPA ditinjau.`).join("\n");
+    }
+    replyCfg = cfg;
+    replyNumbers = next;
+    return replyStatus();
+  },
+  PauseAutoReply: async (i) => {
+    const contact = i.phone ?? (i.lead_id ? (leads.find((l) => l.id === i.lead_id)?.phone ?? String(i.lead_id)) : "");
+    const same = (p: ReplyPause) => p.session === i.session && (p.contact === contact || (!!i.lead_id && p.lead_id === i.lead_id));
+    replyPauses = replyPauses.filter((p) => !same(p));
+    if (!i.resume) {
+      replyPauses = [{ server: i.server, session: i.session, contact, lead_id: i.lead_id, name: leads.find((l) => l.id === i.lead_id)?.name, until: i.minutes ? now + i.minutes * 60 : -1, reason: "Dijeda manual." }, ...replyPauses];
+    }
+    await wait(null);
+  },
+  ApproveReply: async (id, body) => {
+    replies = replies.map((r) => (r.id === id ? { ...r, status: "sent", manual: true, reason: "", body: body || r.body, sent_at: now } : r));
+    await wait(null);
+  },
+  DiscardReply: async (id) => {
+    replies = replies.map((r) => (r.id === id ? { ...r, handled: true, status: r.status === "review" ? "discarded" : r.status, reason: r.status === "review" ? "Dibuang admin." : r.reason } : r));
+    await wait(null);
+  },
+  AutoReplyHistory: (before) => wait({ entries: before ? [] : replies.filter((r) => ["sent", "handover", "discarded", "uncertain"].includes(r.status)) }),
+  TestAutoReply: (i) =>
+    wait(
+      {
+        result: i.message.includes("diskon") ? ("serahkan_ke_cs" as const) : ("draft" as const),
+        reply: i.message.includes("diskon") ? "" : "Halo, terima kasih sudah bertanya. Untuk anaknya kelas berapa ya?",
+        reason: i.message.includes("diskon") ? "AI tidak tahu jawabannya." : undefined,
+        persona: "Konsultan ramah", blockers: replyCfg.enabled ? [] : ["Auto balas dimatikan."], tokens_in: 910, tokens_out: 60, latency_ms: 1500,
+      },
+      400,
+    ),
+  ChatReplyState: (_server, session, leadId) => {
+    const phone = leads.find((l) => l.id === leadId)?.phone;
+    const p = replyPauses.find((x) => x.session === session && x.contact === phone);
+    return wait({ available: !!replyNumbers.find((n) => n.session === session)?.enabled && replyCfg.enabled, paused: !!p, until: p?.until ?? 0, reason: p?.reason });
   },
   ApplyDrafts: async (input) => {
     const body = input.template_id ? templates.find((t) => t.id === input.template_id)?.body : input.text;

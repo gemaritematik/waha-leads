@@ -9,6 +9,7 @@ import { AutoSendPage } from "@/pages/autosend";
 import { ChatPage } from "@/pages/chat";
 import { ChatGPTPage } from "@/pages/chatgpt";
 import { AIPage } from "@/pages/ai";
+import { AutoReplyPage } from "@/pages/autoreply";
 import { AutoFollowUpPage } from "@/pages/autofollowup";
 import { PersonasPage } from "@/pages/personas";
 import { AuditPage } from "@/pages/audit";
@@ -23,7 +24,7 @@ import { ServersPage } from "@/pages/servers";
 import { StatsPage } from "@/pages/stats";
 import { TemplatesPage } from "@/pages/templates";
 
-type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "autofollowup" | "personas" | "ai" | "insights" | "audit" | "recap" | "accounts" | "servers" | "chatgpt" | "mcp";
+type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "autofollowup" | "autoreply" | "personas" | "ai" | "insights" | "audit" | "recap" | "accounts" | "servers" | "chatgpt" | "mcp";
 
 export default function App() {
   // Web: tetap masuk setelah refresh dan di tab baru selama token tersimpan.
@@ -99,6 +100,7 @@ export default function App() {
     { id: "files", label: "File siap kirim" },
     { id: "autosend", label: "Auto kirim" },
     { id: "autofollowup", label: "Auto follow up" },
+    { id: "autoreply", label: "Auto balas" },
     { id: "personas", label: "Persona" },
     { id: "recap", label: "Rekap grup" },
     { id: "accounts", label: "Nomor WhatsApp" },
@@ -158,6 +160,7 @@ export default function App() {
           {page === "files" && <FilesPage />}
           {page === "autosend" && <AutoSendPage />}
           {page === "autofollowup" && <AutoFollowUpPage onGo={setPage} />}
+          {page === "autoreply" && <AutoReplyPage onGo={setPage} />}
           {page === "personas" && <PersonasPage />}
           {page === "ai" && <AIPage />}
           {page === "insights" && <InsightsPage />}

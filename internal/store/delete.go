@@ -43,6 +43,11 @@ func (s *Store) DeleteChat(ctx context.Context, server, session, chatID, phone s
 			return err
 		}
 	}
+	// Auto balas menyimpan potongan pesan dan balasannya.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM auto_replies WHERE server = ? AND session = ? AND status != 'sending' AND first_ts <= ? AND (chat_id = ? OR (? != '' AND contact = ?))`,
+		server, session, at.Unix(), chatID, phone, phone); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE server = ? AND session = ? AND ts <= ?
 		AND (chat_id = ? OR (? != '' AND (chat_id IN (? || '@c.us', ? || '@s.whatsapp.net') OR lead_id = (SELECT id FROM leads WHERE phone = ?))))`,
 		server, session, at.Unix(), chatID, phone, phone, phone, phone); err != nil {

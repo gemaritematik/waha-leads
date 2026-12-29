@@ -121,6 +121,7 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 	registerQuickReplies(mux, a, adminOnly)
 	registerFollowUp(mux, a, adminOnly)
 	registerInsight(mux, a, adminOnly)
+	registerAutoReply(mux, a, adminOnly)
 	for _, m := range connector {
 		registerChatGPT(mux, m, adminOnly)
 	}
