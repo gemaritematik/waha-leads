@@ -349,6 +349,12 @@ function mockRoom(session: string, chat: string): InboxMessage[] {
     if (lead.last_inbound_at)
       list.push({ id: `i${lead.id}`, from_me: false, ts: lead.last_inbound_at, has_media: false, body: "Iya kak, boleh. Ada apa ya?" });
     list.sort((a, b) => a.ts - b.ts);
+    const [ours, theirs] = [list.find((m) => m.from_me), list.find((m) => !m.from_me)];
+    if (ours && theirs && lead.name === "Kursus Akuntansi Teliti") {
+      theirs.quote = { body: ours.body, from: "me" };
+      list.push({ id: `a${lead.id}`, from_me: true, ts: theirs.ts + 25, has_media: false, body: "Terima kasih, Kak. Untuk jenjang apa ya?", quote: { body: theirs.body, from: "contact" } });
+      list.sort((a, b) => a.ts - b.ts);
+    }
   } else {
     const st = strangers.find((x) => x.chat_id === chat);
     if (st) {

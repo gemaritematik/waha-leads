@@ -629,7 +629,11 @@ func (a *App) sendReply(ctx context.Context, j *store.Reply) bool {
 		return true
 	}
 	p := pendingSend{Server: cur.Server, Session: cur.Session, ChatID: cur.ChatID, Text: cur.Body, Auto: true, Source: store.SourceAIReply}
-	msg, err := c.SendText(ctx, p.Session, p.ChatID, p.Text)
+	msg, err := c.SendReply(ctx, p.Session, p.ChatID, p.Text, cur.QuoteID)
+	if cur.QuoteID != "" && waha.QuoteRejected(err) {
+		slog.Warn("kutipan auto balas ditolak WAHA; dikirim tanpa kutipan", "balasan", cur.ID, "error", err)
+		msg, err = c.SendText(ctx, p.Session, p.ChatID, p.Text)
+	}
 	// Hasilnya tetap dicatat walau server sedang dimatikan.
 	ctx = context.WithoutCancel(ctx)
 	ev := store.Event{Source: store.SourceAuto, LeadID: cur.LeadID, Server: cur.Server, Session: cur.Session}

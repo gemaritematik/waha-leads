@@ -112,3 +112,26 @@ func TestRapikanPesanDobel(t *testing.T) {
 		s.Close()
 	}
 }
+
+// Balasan yang sedang menunggu saat versi ini dipasang tetap ada, tanpa kutipan.
+func TestMigrasiKutipan(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kutip.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`ALTER TABLE auto_replies DROP COLUMN quote_id`,
+		`INSERT INTO auto_replies (server, session, chat_id, contact, first_key, first_ts, last_ts, due_at, deadline, status, created_at, updated_at) VALUES ('s', 'n', '6281@c.us', '6281', 'K', 1, 1, 1, 1, 'waiting', 1, 1)`} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	if s, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if j, err := s.GetReply(context.Background(), 1); err != nil || j.QuoteID != "" || j.Status != ReplyWaiting {
+		t.Fatalf("%+v %v", j, err)
+	}
+}

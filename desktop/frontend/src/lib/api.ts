@@ -270,6 +270,8 @@ export interface InboxMessage {
   sender_id?: string;
   sender_name?: string;
   sender_phone?: string;
+  /** Pesan yang dikutip. from kosong = penulisnya tidak diketahui. */
+  quote?: { body: string; media?: boolean; from?: "me" | "contact" };
 }
 
 export interface InboxChats {

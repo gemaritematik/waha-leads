@@ -181,6 +181,9 @@ func Open(path string) (*Store, error) {
 	if err := migrateSources(db, time.Now()); err != nil {
 		return nil, fmt.Errorf("migrasi asal pesan: %w", err)
 	}
+	if err := migrateQuote(db); err != nil {
+		return nil, fmt.Errorf("migrasi kutipan balasan: %w", err)
+	}
 	if err := dropLocalCopies(db); err != nil {
 		return nil, fmt.Errorf("rapikan pesan dobel: %w", err)
 	}
