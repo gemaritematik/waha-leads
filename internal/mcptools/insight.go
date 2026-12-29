@@ -40,11 +40,13 @@ func auditTools(a *app.App, actor string, tools func(name string) *server.Server
 				}
 			}
 			detail := ""
-			if name == "send_message" || name == "delete_session" || name == "configure_auto_reply" || name == "toggle_auto_reply" {
+			if name == "send_message" || name == "delete_session" || strings.HasPrefix(name, "configure_") || strings.HasPrefix(name, "toggle_") {
 				detail = "pratinjau"
-				if req.GetString("confirm_code", "") != "" {
+				if req.GetBool("dry_run", false) {
+					detail = "simulasi"
+				} else if req.GetString("confirm_code", "") != "" {
 					detail = "dikonfirmasi"
-				} else if strings.HasSuffix(name, "_auto_reply") && appliedNow(res) {
+				} else if appliedNow(res) {
 					detail = "diterapkan"
 				}
 			}

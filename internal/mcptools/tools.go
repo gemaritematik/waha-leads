@@ -82,6 +82,7 @@ func NewServer(a *app.App, admin bool) *server.MCPServer {
 		registerSaveTemplate(s, a)
 		registerInsightActions(s, a)
 		registerAutoReplyActions(s, a)
+		registerFollowUpActions(s, a)
 		registerAudit(s, a)
 	}
 	return s
@@ -98,6 +99,7 @@ func NewChatGPTServer(a *app.App) *server.MCPServer {
 	registerSaveTemplate(s, a)
 	registerInsightActions(s, a)
 	registerAutoReplyActions(s, a)
+	registerFollowUpActions(s, a)
 	return s
 }
 
@@ -114,6 +116,7 @@ func newServer(a *app.App, name, extra, actor string) *server.MCPServer {
 		"list_leads ada_pesan=true (leads yang sudah dipasangi pesan). check_numbers mengecek nomor terdaftar di WhatsApp. " +
 		"Auto follow up ditulis AI dari penyedia yang ditambahkan pemilik: followup_status (keadaan dan draft), list_ai_providers, check_ai_health (tes tiap AI), list_ai_models. " +
 		"Auto balas (AI menjawab pesan yang baru masuk, terpisah dari auto follow up): auto_reply_status dan auto_reply_history. " +
+		"Untuk tahu apakah semuanya jalan: system_status; kenapa AI tidak membalas seseorang: get_lead_ai_status; rinciannya webhook_status, queue_status, dan ai_usage_stats. " +
 		"Untuk memilih siapa yang dihubungi lebih dulu: list_hot_leads (skor dan alasannya, intent, saran), lalu get_lead_insight untuk satu leads. " +
 		"Tiap leads punya link ruang chat di dashboard (chat_link, atau pola chat_link_pola dengan {id} = ID leads); " +
 		"berikan link itu kalau pemilik mau membuka atau membalas chatnya sendiri."
@@ -127,6 +130,7 @@ func newServer(a *app.App, name, extra, actor string) *server.MCPServer {
 	registerAI(s, a)
 	registerInsight(s, a)
 	registerAutoReply(s, a)
+	registerMonitor(s, a)
 	return s
 }
 

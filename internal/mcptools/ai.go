@@ -116,7 +116,7 @@ func registerAI(s *server.MCPServer, a *app.App) {
 
 	s.AddTool(mcp.NewTool("followup_status",
 		mcp.WithDescription("Status auto follow up (hanya baca): menyala atau tidak, aturan, draft yang menunggu ditinjau atau dikirim, hasil terakhir, "+
-			"dan masalah yang menahan penulisan draft. Menyalakan, menyetujui, dan membuang draft dilakukan pemilik di dashboard."),
+			"dan masalah yang menahan penulisan draft. Menyetujui dan membuang draft dilakukan pemilik di dashboard."),
 		mcp.WithReadOnlyHintAnnotation(true),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		st, err := a.FollowUpStatus(ctx)

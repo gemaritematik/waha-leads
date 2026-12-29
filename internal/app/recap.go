@@ -514,6 +514,7 @@ func (a *App) RunRecap(ctx context.Context) {
 // RecapTick mengirim rekap kalau jam ini (WIB) belum dikirim. Mengembalikan
 // true kalau ada yang terkirim. Hanya dipanggil dari satu goroutine.
 func (a *App) RecapTick(ctx context.Context) bool {
+	a.beat(workRecap)
 	cfg, err := a.RecapConfig(ctx)
 	if err != nil {
 		slog.Warn("rekap: baca pengaturan", "error", err)

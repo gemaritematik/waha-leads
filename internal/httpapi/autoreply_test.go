@@ -970,7 +970,7 @@ func TestAutoBalasPersonaPerNomor(t *testing.T) {
 	re := setupReply(t, true)
 	var p store.Persona
 	re.call("POST", "/api/personas", map[string]any{"name": "Tegas", "instructions": "Bicara singkat dan tegas."}, &p)
-	re.put(t, 200, map[string]any{"number": re.number(map[string]any{"persona_id": p.ID})})
+	re.put(t, 200, map[string]any{"confirm_auto": true, "number": re.number(map[string]any{"persona_id": p.ID})})
 	re.in(t, "A", "halo")
 	re.tick(20 * time.Second)
 	if ask := re.ai.asked[len(re.ai.asked)-1]; !strings.Contains(ask, "singkat dan tegas") || strings.Contains(ask, "Bicara hangat") {

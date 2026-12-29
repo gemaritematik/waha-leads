@@ -64,8 +64,12 @@ func registerAutoReply(mux *http.ServeMux, a *app.App, adminOnly func(http.Handl
 		if !decode(w, r, &in) {
 			return
 		}
-		text, err := a.PauseReply(r.Context(), in)
-		reply(w, map[string]string{"message": text}, err)
+		out, err := a.PauseReply(r.Context(), in)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, map[string]string{"message": out.Message}, nil)
 	}))
 	mux.Handle("POST /api/autoreply/test", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in app.ReplyTestInput

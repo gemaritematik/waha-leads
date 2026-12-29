@@ -54,6 +54,10 @@ type App struct {
 	replyMu    sync.Mutex
 	replyCodes map[string]pendingReplyChange
 
+	// Monitoring: kapan server menyala dan denyut proses latar.
+	started time.Time
+	beats   heartbeat
+
 	srvMu   sync.RWMutex
 	clients map[string]*waha.Client
 	names   []string // urutan sesuai waktu ditambahkan
@@ -69,7 +73,7 @@ type App struct {
 // New membuat App dan memuat server dari database. Server di config.yaml
 // yang belum ada di database dimasukkan dulu (isian awal).
 func New(ctx context.Context, cfg *config.Config, st *store.Store, box *secret.Box) (*App, error) {
-	a := &App{Cfg: cfg, Store: st, Box: box, clients: map[string]*waha.Client{}, now: time.Now, pending: map[string]pendingSend{}, CheckGap: 700 * time.Millisecond, Fetcher: safeFetcher(), AIHTTP: aiHTTP(), followSkips: map[int64]time.Time{}}
+	a := &App{Cfg: cfg, Store: st, Box: box, clients: map[string]*waha.Client{}, now: time.Now, pending: map[string]pendingSend{}, CheckGap: 700 * time.Millisecond, Fetcher: safeFetcher(), AIHTTP: aiHTTP(), followSkips: map[int64]time.Time{}, started: time.Now()}
 	for _, s := range cfg.Servers {
 		enc, err := box.Encrypt(s.APIKey)
 		if err != nil {
@@ -627,19 +631,34 @@ func randomCode() (string, error) {
 
 // ---- Webhook ----
 
-// HandleEvent mencatat pesan dari webhook WAHA ke database.
+// HandleEvent mencatat pesan dari webhook WAHA ke database, beserta jejak
+// webhook-nya untuk monitoring.
 func (a *App) HandleEvent(ctx context.Context, server string, ev waha.Event) error {
+	customer, err := a.handleEvent(ctx, server, ev)
+	msg := ""
+	if err != nil {
+		msg = short(err.Error(), 200)
+	}
+	if e := a.Store.SawWebhook(context.WithoutCancel(ctx), server, ev.Session, customer, msg, a.now()); e != nil {
+		slog.Warn("jejak webhook gagal dicatat", "server", server, "session", ev.Session, "error", e)
+	}
+	return err
+}
+
+// handleEvent: customer = pesan pribadi dari pelanggan.
+func (a *App) handleEvent(ctx context.Context, server string, ev waha.Event) (customer bool, err error) {
 	if ev.Event != "message.any" && ev.Event != "message" {
-		return nil
+		return false, nil
 	}
 	var m waha.Message
 	if err := json.Unmarshal(ev.Payload, &m); err != nil {
-		return fmt.Errorf("payload pesan tidak terbaca: %w", err)
+		return false, fmt.Errorf("payload pesan tidak terbaca: %w", err)
 	}
 	chatID := m.ChatID()
 	if strings.HasSuffix(chatID, "@g.us") || chatID == "status@broadcast" || strings.HasSuffix(chatID, "@newsletter") {
-		return nil
+		return false, nil
 	}
+	customer = !m.FromMe
 	ts := m.Timestamp
 	if ts == 0 {
 		ts = a.now().Unix()
@@ -655,16 +674,16 @@ func (a *App) HandleEvent(ctx context.Context, server string, ev waha.Event) err
 	// Webhook yang terlambat untuk chat yang sudah dihapus tidak dicatat lagi.
 	deleted, err := a.Store.ChatDeletedAt(ctx, server, ev.Session, chatID, num)
 	if err != nil || ts <= deleted {
-		return err
+		return customer, err
 	}
 	rec := store.Message{Server: server, Session: ev.Session, ChatID: chatID, FromMe: m.FromMe, Body: m.Body, TS: ts}
 	lead, err := a.Store.RecordMessage(ctx, m.ID, num, rec)
 	if err != nil {
-		return err
+		return customer, err
 	}
 	if m.FromMe {
 		a.humanReplied(ctx, m.ID, rec, num)
-		return nil
+		return customer, nil
 	}
-	return a.queueReply(ctx, m, rec, num, lead)
+	return customer, a.queueReply(ctx, m, rec, num, lead)
 }

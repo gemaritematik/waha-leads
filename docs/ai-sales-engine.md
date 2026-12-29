@@ -130,6 +130,8 @@ waiting -> writing -> ready -> sending -> sent
 | `auto_replies` | Satu baris per rombongan pesan: isi, hasil, alasan, token, biaya, latency, error |
 | `auto_reply_seen` | ID pesan yang sudah masuk rombongan, supaya webhook berulang tidak dijawab dua kali |
 | `auto_reply_pauses` | Jeda per kontak atau per nomor |
+| `auto_reply_skips` | Alasan terakhir pesan satu kontak dilewati sebelum masuk antrean (tanpa isi pesan, disimpan 40 hari) |
+| `webhook_seen` | Kapan webhook dan pesan pelanggan terakhir diterima tiap nomor, jumlah hari ini, dan error terakhir |
 
 Keputusan:
 

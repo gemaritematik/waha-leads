@@ -47,12 +47,19 @@ func (a *App) queueReply(ctx context.Context, m waha.Message, rec store.Message,
 	if !privateChat(rec.ChatID) || (strings.TrimSpace(m.Body) == "" && !m.HasMedia) {
 		return nil
 	}
-	if m.Timestamp == 0 || a.now().Sub(time.Unix(m.Timestamp, 0)) > replyFresh {
+	if m.Timestamp == 0 {
 		return nil
 	}
 	in := store.Incoming{Server: rec.Server, Session: rec.Session, ChatID: rec.ChatID, Contact: num, WahaID: m.ID, Body: strings.TrimSpace(m.Body), TS: m.Timestamp}
 	if in.Contact == "" {
 		in.Contact = rec.ChatID
+	}
+	if age := a.now().Sub(time.Unix(m.Timestamp, 0)); age > replyFresh {
+		// Riwayat lama dari WAHA tidak perlu dicatat sebagai pesan yang terlewat.
+		if age < 24*time.Hour {
+			return a.Store.SkipReply(ctx, in.Server, in.Session, in.Contact, store.SkipLate, a.now())
+		}
+		return nil
 	}
 	if in.Body == "" {
 		in.Body = "(lampiran)"
@@ -60,8 +67,11 @@ func (a *App) queueReply(ctx context.Context, m waha.Message, rec store.Message,
 	if lead != nil {
 		in.LeadID = lead.ID
 	}
-	_, err := a.Store.QueueReply(ctx, in, a.now())
-	return err
+	why, err := a.Store.QueueReply(ctx, in, a.now())
+	if err != nil || why == "" || why == "dobel" {
+		return err
+	}
+	return a.Store.SkipReply(ctx, in.Server, in.Session, in.Contact, why, a.now())
 }
 
 // humanReplied: ada pesan keluar di satu chat. Kalau bukan dari auto balas
@@ -592,6 +602,7 @@ func (a *App) sendReply(ctx context.Context, j *store.Reply) bool {
 // AutoReplyStep mengerjakan satu hal: mengirim satu balasan, atau menulis satu.
 // false = tidak ada yang bisa dikerjakan sekarang.
 func (a *App) AutoReplyStep(ctx context.Context) bool {
+	a.beat(workReply)
 	cfg, err := a.ReplyConfig(ctx)
 	if err != nil || !cfg.Enabled {
 		return false
