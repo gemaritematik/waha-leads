@@ -6,7 +6,7 @@ import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 
 export const DELETE_LEADS_INFO =
   "Data leads, catatan, jadwal follow up, dan riwayat chat yang tercatat dihapus permanen. Chat di WhatsApp tidak dihapus. " +
-  "Kalau kontak ini mengirim pesan lagi, atau nomornya diimpor lagi, ia masuk sebagai leads baru dan bisa ikut antrian auto kirim.";
+  "Kalau kontak ini mengirim pesan lagi, atau nomornya diimpor lagi, ia masuk sebagai leads baru dan bisa ikut antrian auto kirim, kecuali pernah membalas STOP.";
 
 export const DELETE_CHAT_INFO =
   "Riwayat chat ini dihapus dari dashboard. Chat di WhatsApp (HP) tidak dihapus, dan leads-nya tetap ada. " +
