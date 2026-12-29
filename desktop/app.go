@@ -125,13 +125,14 @@ func isLocal(host string) bool {
 // ---- Data ----
 
 type Account struct {
-	Server   string `json:"server"`
-	Session  string `json:"session"`
-	Status   string `json:"status"`
-	Phone    string `json:"phone"`
-	PushName string `json:"push_name"`
-	Error    string `json:"error"`
-	Webhook  string `json:"webhook"`
+	Server    string `json:"server"`
+	Session   string `json:"session"`
+	Status    string `json:"status"`
+	Phone     string `json:"phone"`
+	PushName  string `json:"push_name"`
+	Error     string `json:"error"`
+	Webhook   string `json:"webhook"`
+	ChatStore string `json:"chat_store"`
 }
 
 type Lead struct {
@@ -289,6 +290,10 @@ func (a *App) SetWebhook(server, session string, on bool) (map[string]string, er
 	return out, a.call(http.MethodPost, "/api/sessions/"+url.PathEscape(server)+"/"+url.PathEscape(session)+"/webhook", map[string]bool{"on": on}, &out)
 }
 
+func (a *App) EnableChatStore(server, session string) error {
+	return a.call(http.MethodPost, "/api/sessions/"+url.PathEscape(server)+"/"+url.PathEscape(session)+"/store", nil, nil)
+}
+
 func (a *App) SessionAction(server, session, action string) error {
 	return a.call(http.MethodPost, "/api/sessions/"+url.PathEscape(server)+"/"+url.PathEscape(session)+"/"+url.PathEscape(action), nil, nil)
 }
@@ -402,6 +407,18 @@ func (a *App) ApplyDrafts(input map[string]any) (any, error) {
 	return out, a.call(http.MethodPost, "/api/leads/drafts", input, &out)
 }
 
+// DeleteLeads: hapus leads beserta riwayat chat tercatatnya.
+func (a *App) DeleteLeads(ids []int64) (any, error) {
+	var out any
+	return out, a.call(http.MethodPost, "/api/leads/delete", map[string]any{"lead_ids": ids}, &out)
+}
+
+// DeleteChat: hapus chat dari dashboard (WhatsApp di HP tidak berubah).
+func (a *App) DeleteChat(server, session, chat string) error {
+	return a.call(http.MethodDelete, "/api/inbox/chats?server="+url.QueryEscape(server)+"&session="+url.QueryEscape(session)+
+		"&chat="+url.QueryEscape(chat), nil, nil)
+}
+
 // AssignLeads: pindahkan banyak leads ke satu nomor WA sekaligus.
 func (a *App) AssignLeads(input map[string]any) (any, error) {
 	var out any
@@ -508,6 +525,11 @@ func (a *App) InboxChats(server, session string) (any, error) {
 	return out, a.call(http.MethodGet, "/api/inbox/chats?server="+url.QueryEscape(server)+"&session="+url.QueryEscape(session), nil, &out)
 }
 
+func (a *App) InboxGroups(server, session string) (any, error) {
+	var out any
+	return out, a.call(http.MethodGet, "/api/inbox/groups?server="+url.QueryEscape(server)+"&session="+url.QueryEscape(session), nil, &out)
+}
+
 func (a *App) InboxMessages(server, session, chat string) (any, error) {
 	var out any
 	return out, a.call(http.MethodGet, "/api/inbox/messages?server="+url.QueryEscape(server)+"&session="+url.QueryEscape(session)+
@@ -517,6 +539,17 @@ func (a *App) InboxMessages(server, session, chat string) (any, error) {
 func (a *App) McpInfo() (*McpInfo, error) {
 	var out McpInfo
 	return &out, a.call(http.MethodGet, "/api/mcp", nil, &out)
+}
+
+// ---- ChatGPT ----
+
+func (a *App) ChatGPTInfo() (any, error) {
+	var out any
+	return out, a.call(http.MethodGet, "/api/chatgpt", nil, &out)
+}
+
+func (a *App) DisconnectChatGPT(id string) error {
+	return a.call(http.MethodDelete, "/api/chatgpt/connections/"+url.PathEscape(id), nil, nil)
 }
 
 // ---- HTTP ----

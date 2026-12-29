@@ -13,7 +13,7 @@ export const STATUSES: { value: Status; label: string }[] = [
   { value: "membalas", label: "Membalas" },
   { value: "minat", label: "Minat" },
   { value: "tidak_minat", label: "Tidak minat" },
-  { value: "deal", label: "Deal" },
+  { value: "deal", label: "Closing" },
 ];
 
 export const statusLabel = (s: string) => STATUSES.find((x) => x.value === s)?.label ?? s;
@@ -32,6 +32,8 @@ export interface Account {
   error: string;
   /** Webhook sistem ini di sesi: on, off, outdated (URL/rahasia lama), unknown. */
   webhook?: "on" | "off" | "outdated" | "unknown";
+  /** Penyimpanan chat (store NOWEB); no_full_sync = aktif tanpa riwayat penuh, kosong = config tidak terbaca. */
+  chat_store?: "on" | "no_full_sync" | "off" | "";
 }
 
 export interface Lead {
@@ -294,12 +296,18 @@ export interface InboxMessage {
   ts: number;
   has_media: boolean;
   file?: Attachment;
+  /** Pengirim, hanya untuk pesan masuk di grup. Nama dan nomor bisa kosong. */
+  sender_id?: string;
+  sender_name?: string;
+  sender_phone?: string;
 }
 
 export interface InboxChats {
   chats: InboxChat[];
   /** Nomor yang gagal dibaca (sesi mati, WAHA lambat). */
   warnings: string[];
+  /** Nomor yang penyimpanan chatnya (store NOWEB) belum aktif. */
+  need_store?: Account[];
 }
 
 export interface InboxRoom {
@@ -324,7 +332,7 @@ export interface LeadPatch {
   wa_session?: string;
   /** "" = keluarkan dari antrian auto kirim. */
   draft?: string;
-  /** Label leads (kategori usaha); "" = hapus. */
+  /** Label leads (kategori, mis. orang tua atau siswa); "" = hapus. */
   label?: string;
 }
 
@@ -399,6 +407,21 @@ export interface McpEndpoint {
   token: string;
   /** URL dengan token di dalamnya, untuk connector claude.ai. */
   connector_url?: string;
+}
+
+/** Sambungan ChatGPT yang masih aktif. last_used_at 0 = belum pernah dipakai. */
+export interface ChatGPTConnection {
+  id: string;
+  name: string;
+  created_at: number;
+  last_used_at: number;
+}
+
+export interface ChatGPTInfo {
+  /** unavailable = dinyalakan, tapi pengaturan servernya salah. */
+  status: "ready" | "disabled" | "unavailable";
+  url: string;
+  connections: ChatGPTConnection[];
 }
 
 export interface McpInfo {
@@ -507,12 +530,15 @@ export interface Api {
   CreateSession(server: string, session: string): Promise<void>;
   QR(server: string, session: string): Promise<QR>;
   SessionAction(server: string, session: string, action: string): Promise<void>;
+  EnableChatStore(server: string, session: string): Promise<void>;
   SetWebhook(server: string, session: string, on: boolean): Promise<{ webhook: string }>;
   Servers(): Promise<ServerInfo[]>;
   AddServer(input: ServerInput): Promise<ServerSaved>;
   UpdateServer(name: string, input: ServerInput): Promise<ServerSaved>;
   DeleteServer(name: string): Promise<void>;
   McpInfo(): Promise<McpInfo>;
+  ChatGPTInfo(): Promise<ChatGPTInfo>;
+  DisconnectChatGPT(id: string): Promise<void>;
   /** session kosong = nomor yang memegang leads tujuan. */
   PrepareMessage(to: string, text: string, server: string, session: string): Promise<SendPreview>;
   ConfirmMessage(code: string): Promise<SendResult>;
@@ -536,6 +562,7 @@ export interface Api {
   /** Calon leads yang cocok dengan filter, untuk ditinjau sebelum diisi pesan. */
   Candidates(filter: CandidateFilter): Promise<Lead[]>;
   /** Pindahkan banyak leads ke satu nomor WA; server & session kosong melepaskan. */
+  DeleteLeads(ids: number[]): Promise<{ deleted: number }>;
   AssignLeads(input: { lead_ids: number[]; server: string; session: string }): Promise<{ updated: number }>;
   /** day "" = hari ini WIB; days = panjang tren (default 14);
    *  session "" = semua nomor WA. */
@@ -553,6 +580,10 @@ export interface Api {
   InboxAccounts(): Promise<Account[]>;
   /** session "" = semua nomor Chat. */
   InboxChats(server: string, session: string): Promise<InboxChats>;
+  /** Grup yang diikuti nomor-nomor itu; hanya bisa dibaca. */
+  InboxGroups(server: string, session: string): Promise<InboxChats>;
+  /** Hapus dari dashboard saja; WhatsApp di HP tidak berubah. */
+  DeleteChat(server: string, session: string, chat: string): Promise<void>;
   InboxMessages(server: string, session: string, chat: string): Promise<InboxRoom>;
 }
 

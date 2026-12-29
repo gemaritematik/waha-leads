@@ -1,9 +1,10 @@
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { StoreDialog, storeEnabledText } from "@/components/store-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
-import { api, UNREACHABLE, type ServerInfo, type ServerInput } from "@/lib/api";
+import { api, UNREACHABLE, type Account, type ServerInfo, type ServerInput } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 import { relativeTime } from "@/lib/utils";
 
@@ -15,6 +16,10 @@ export function ServersPage({ onChanged }: { onChanged: () => void }) {
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<ServerInfo | "new" | null>(null);
   const [deleting, setDeleting] = useState<ServerInfo | null>(null);
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [accountsError, setAccountsError] = useState("");
+  const [storeFor, setStoreFor] = useState<Account | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -22,12 +27,35 @@ export function ServersPage({ onChanged }: { onChanged: () => void }) {
       setError("");
     } catch (e) {
       setError(String(e));
+      return;
     }
+    // Terpisah: WAHA yang lambat tidak menahan daftar server.
+    guard(api.Accounts())
+      .then((a) => {
+        setAccounts(a ?? []);
+        setAccountsError("");
+      })
+      .catch((e) => setAccountsError(String(e)));
   }, [guard]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  async function enableStore(a: Account) {
+    setStoreFor(null);
+    setBusy(true);
+    setError("");
+    try {
+      await guard(api.EnableChatStore(a.server, a.session));
+      setNotice(storeEnabledText(a.session));
+      await load();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -68,6 +96,7 @@ export function ServersPage({ onChanged }: { onChanged: () => void }) {
               <tr className="border-b border-line">
                 <th className="w-36 px-4 py-1.5 font-medium">Nama</th>
                 <th className="px-2 py-1.5 font-medium">Alamat</th>
+                <th className="w-[360px] px-2 py-1.5 font-medium">Penyimpanan chat (NOWEB)</th>
                 <th className="w-32 px-2 py-1.5 font-medium">API key</th>
                 <th className="w-36 px-2 py-1.5 font-medium">Ditambahkan</th>
                 <th className="w-40 px-4 py-1.5" />
@@ -78,6 +107,14 @@ export function ServersPage({ onChanged }: { onChanged: () => void }) {
                 <tr key={s.name} className="border-b border-line/70">
                   <td className="px-4 py-2 font-medium">{s.name}</td>
                   <td className="selectable truncate px-2 py-2 font-mono text-sm">{s.url}</td>
+                  <td className="px-2 py-1.5">
+                    <StoreCell
+                      error={accountsError}
+                      accounts={accounts?.filter((a) => a.server === s.name) ?? null}
+                      disabled={busy}
+                      onEnable={setStoreFor}
+                    />
+                  </td>
                   <td className="px-2 py-2 font-mono text-sm text-ink-2">{s.has_api_key ? s.api_key_hint : <span className="font-sans text-ink-3">Tanpa key</span>}</td>
                   <td className="px-2 py-2 text-ink-2">{relativeTime(s.created_at)}</td>
                   <td className="px-4 py-1.5">
@@ -113,6 +150,8 @@ export function ServersPage({ onChanged }: { onChanged: () => void }) {
         }}
       />
 
+      <StoreDialog target={storeFor} onClose={() => setStoreFor(null)} onConfirm={(a) => void enableStore(a)} />
+
       <Dialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         {deleting && (
           <DialogContent
@@ -145,6 +184,45 @@ export function ServersPage({ onChanged }: { onChanged: () => void }) {
         )}
       </Dialog>
     </div>
+  );
+}
+
+/** Status store NOWEB tiap nomor di satu server, dengan tombol untuk menyalakannya. */
+function StoreCell({
+  accounts,
+  error,
+  disabled,
+  onEnable,
+}: {
+  accounts: Account[] | null;
+  error: string;
+  disabled: boolean;
+  onEnable: (a: Account) => void;
+}) {
+  if (error) return <span className="text-danger">Gagal membaca nomor: {error}</span>;
+  if (!accounts) return <span className="text-ink-3">Memuat…</span>;
+  if (accounts.some((a) => a.error)) return <span className="text-danger">Server tidak bisa dihubungi</span>;
+  if (!accounts.length) return <span className="text-ink-3">Belum ada nomor</span>;
+  return (
+    <ul className="space-y-1">
+      {accounts.map((a) => (
+        <li key={a.session} className="flex items-center gap-2">
+          <span className="min-w-0 truncate">{a.session}</span>
+          {a.chat_store === "on" ? (
+            <span className="text-accent">Aktif + full sync</span>
+          ) : a.chat_store ? (
+            <>
+              <span className="text-warn">{a.chat_store === "off" ? "Belum aktif" : "Full sync mati"}</span>
+              <Button size="sm" disabled={disabled} aria-label={`Aktifkan ${a.chat_store === "off" ? "penyimpanan chat" : "full sync"} ${a.session}`} onClick={() => onEnable(a)}>
+                {a.chat_store === "off" ? "Aktifkan" : "Aktifkan full sync"}
+              </Button>
+            </>
+          ) : (
+            <span className="text-ink-3">Config sesi tidak terbaca</span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

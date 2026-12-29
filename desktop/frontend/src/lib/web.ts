@@ -141,12 +141,15 @@ export const webApi: Api = {
   QR: (server, session) => request("GET", `/api/sessions/${enc(server)}/${enc(session)}/qr`),
   SessionAction: (server, session, action) =>
     request("POST", `/api/sessions/${enc(server)}/${enc(session)}/${enc(action)}`),
+  EnableChatStore: (server, session) => request("POST", `/api/sessions/${enc(server)}/${enc(session)}/store`),
   SetWebhook: (server, session, on) => request("POST", `/api/sessions/${enc(server)}/${enc(session)}/webhook`, { on }),
   Servers: () => request("GET", "/api/servers"),
   AddServer: (input) => request("POST", "/api/servers", input),
   UpdateServer: (name, input) => request("PUT", `/api/servers/${enc(name)}`, input),
   DeleteServer: (name) => request("DELETE", `/api/servers/${enc(name)}`),
   McpInfo: () => request("GET", "/api/mcp"),
+  ChatGPTInfo: () => request("GET", "/api/chatgpt"),
+  DisconnectChatGPT: (id) => request("DELETE", `/api/chatgpt/connections/${enc(id)}`),
   Templates: () => request("GET", "/api/templates"),
   SaveTemplate: (t) => (t.id ? request("PUT", `/api/templates/${t.id}`, t) : request("POST", "/api/templates", t)),
   DeleteTemplate: (id) => request("DELETE", `/api/templates/${id}`),
@@ -154,6 +157,7 @@ export const webApi: Api = {
   SaveQuickReply: (q) => (q.id ? request("PUT", `/api/quick-replies/${q.id}`, q) : request("POST", "/api/quick-replies", q)),
   DeleteQuickReply: (id) => request("DELETE", `/api/quick-replies/${id}`),
   ApplyDrafts: (input) => request("POST", "/api/leads/drafts", input),
+  DeleteLeads: (ids) => request("POST", "/api/leads/delete", { lead_ids: ids }),
   AssignLeads: (input) => request("POST", "/api/leads/assign", input),
   Candidates: (f) =>
     request(
@@ -200,6 +204,9 @@ export const webApi: Api = {
   },
   InboxAccounts: () => request("GET", "/api/inbox/accounts"),
   InboxChats: (server, session) => request("GET", `/api/inbox/chats?server=${enc(server)}&session=${enc(session)}`),
+  DeleteChat: (server, session, chat) =>
+    request("DELETE", `/api/inbox/chats?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}`),
+  InboxGroups: (server, session) => request("GET", `/api/inbox/groups?server=${enc(server)}&session=${enc(session)}`),
   InboxMessages: (server, session, chat) =>
     request("GET", `/api/inbox/messages?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}&limit=100`),
 };

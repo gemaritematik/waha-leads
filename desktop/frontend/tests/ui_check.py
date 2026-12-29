@@ -69,13 +69,13 @@ def main() -> int:
         def change_status():
             page.locator("aside nav").get_by_text("Leads", exact=True).click()
             expect(row(page, "Rumah Belajar Nusa")).to_have_count(1)
-            belum, deal = tab_count(page, "Belum dichat"), tab_count(page, "Deal")
+            belum, closing = tab_count(page, "Belum dichat"), tab_count(page, "Closing")
             row(page, "Rumah Belajar Nusa").click()
             expect(page.locator("aside").get_by_text("Rumah Belajar Nusa")).to_be_visible()
             page.select_option("#status", "deal")
-            expect(row(page, "Rumah Belajar Nusa").locator("td").nth(2)).to_have_text("Deal")
+            expect(row(page, "Rumah Belajar Nusa").locator("td").nth(7)).to_have_text("Closing")
             expect(tab(page, "Belum dichat")).to_have_text(re.compile(rf"{belum - 1}$"))
-            expect(tab(page, "Deal")).to_have_text(re.compile(rf"{deal + 1}$"))
+            expect(tab(page, "Closing")).to_have_text(re.compile(rf"{closing + 1}$"))
 
         check("ubah status: tabel dan angka tab ikut berubah", change_status)
 
@@ -103,7 +103,7 @@ def main() -> int:
             tomorrow = datetime.now(WIB) + timedelta(days=1)
             page.get_by_role("button", name="Besok").click()
             expect(page.locator("#fu")).to_have_value(tomorrow.strftime("%Y-%m-%d"))
-            cell = row(page, "Rumah Belajar Nusa").locator("td").nth(3)
+            cell = row(page, "Rumah Belajar Nusa").locator("td").nth(8)
             expect(cell).to_contain_text(str(tomorrow.day))
             page.get_by_role("button", name="Hapus jadwal").click()
             expect(page.locator("#fu")).to_have_value("")
@@ -133,11 +133,77 @@ def main() -> int:
             rows = page.locator("tbody tr")
             expect(rows).to_have_count(n)
             for i in range(n):
-                expect(rows.nth(i).locator("td").nth(2)).to_have_text("Minat")
+                expect(rows.nth(i).locator("td").nth(7)).to_have_text("Minat")
             tab(page, "Semua").click()
             expect(rows).to_have_count(tab_count(page, "Semua"))
 
         check("tab status memfilter", status_tab)
+
+        # ---- Hapus leads dan chat ----
+        def delete_leads():
+            page.locator("aside nav").get_by_text("Leads", exact=True).click()
+            tab(page, "Semua").click()
+            total = tab_count(page, "Semua")
+            name = "Kursus Komputer Delta"
+            row(page, name).click()
+            page.get_by_role("button", name="Hapus leads").click()
+            page.get_by_role("dialog").get_by_role("button", name="Batal").click()
+            expect(row(page, name)).to_have_count(1)
+            page.get_by_role("button", name="Hapus leads").click()
+            page.get_by_role("dialog").get_by_role("button", name="Hapus leads").click()
+            expect(row(page, name)).to_have_count(0)
+            expect(tab(page, "Semua")).to_have_text(re.compile(rf"{total - 1}$"))
+            for i in range(2):
+                page.locator("tbody tr").nth(i).locator("input[type=checkbox]").check()
+            page.get_by_role("button", name="Hapus", exact=True).click()
+            page.get_by_role("dialog").get_by_role("button", name="Hapus 2 leads").click()
+            expect(page.get_by_text("2 leads dihapus.")).to_be_visible()
+            expect(tab(page, "Semua")).to_have_text(re.compile(rf"{total - 3}$"))
+
+        check("hapus leads: dari panel dan massal", delete_leads)
+
+        def delete_chat():
+            page.locator("aside nav").get_by_text("Chat", exact=True).click()
+            items = page.get_by_role("tab", name=re.compile("^Semua"))
+            expect(items).to_have_text(re.compile(r"[1-9]\d*$"))
+            n = int(re.search(r"(\d+)$", items.inner_text().strip()).group(1))
+            page.locator("section").first.locator("div.overflow-y-auto button").first.click()
+            page.get_by_role("button", name="Hapus chat").click()
+            page.get_by_role("dialog").get_by_role("button", name="Hapus chat").click()
+            expect(items).to_have_text(re.compile(rf"{n - 1}$"))
+            expect(page.get_by_role("button", name="Hapus chat")).to_have_count(0)
+
+        check("hapus chat dari dashboard", delete_chat)
+
+        # ---- Grup di Chat (hanya baca) ----
+        def groups():
+            t = lambda label: page.get_by_role("tab", name=re.compile(rf"^{label}"))
+            before = [t(x).inner_text() for x in ("Semua", "Belum dibalas", "Leads", "Bukan leads")]
+            items = page.locator("section").first.locator("div.overflow-y-auto button")
+            expect(items.filter(has_text="Orang Tua Kelas 6")).to_have_count(0)
+            t("Grup").click()
+            expect(t("Grup")).to_have_text(re.compile(r"2$"))
+            expect(items).to_have_count(2)
+            expect(items.filter(has_text="Grup tanpa nama")).to_have_count(1)
+            assert [t(x).inner_text() for x in ("Semua", "Belum dibalas", "Leads", "Bukan leads")] == before
+            items.filter(has_text="Orang Tua Kelas 6").click()
+            # Satu label per rangkaian pesan, tidak di pesan kita sendiri.
+            expect(page.locator("[data-sender]")).to_have_text(["Bu Sari", "+62 813-9999-0012", "Anggota grup", "Bu Sari"])
+            expect(page.locator("[data-from=me] [data-sender]")).to_have_count(0)
+            expect(page.get_by_text("Grup hanya bisa dibaca di sini.")).to_be_visible()
+            room = page.locator("section").nth(1)
+            expect(room.locator("textarea, input")).to_have_count(0)
+            expect(room.get_by_role("button")).to_have_count(1)  # hanya "Muat ulang"
+            expect(page.get_by_role("button", name="Hapus chat")).to_have_count(0)
+            page.get_by_label("Cari chat").fill("tidak ada")
+            expect(page.get_by_text("Tidak ada grup yang cocok.")).to_be_visible()
+            page.get_by_label("Cari chat").fill("")
+            t("Semua").click()
+            items.first.click()
+            expect(room.locator("textarea")).to_be_visible()
+            expect(page.locator("[data-sender]")).to_have_count(0)
+
+        check("grup: tab sendiri, nama pengirim, hanya baca", groups)
 
         # ---- Follow up hari ini ----
         def followups():
@@ -181,6 +247,13 @@ def main() -> int:
         # ---- Server WAHA ----
         def servers():
             page.locator("aside nav").get_by_text("Server WAHA").click()
+            page.get_by_role("button", name="Aktifkan penyimpanan chat nomor2").click()
+            page.get_by_role("dialog").get_by_role("button", name="Nyalakan").click()
+            expect(page.get_by_text("Penyimpanan chat nomor2 dan full sync dinyalakan")).to_be_visible()
+            expect(page.get_by_role("button", name="Aktifkan penyimpanan chat nomor2")).to_have_count(0)
+            page.get_by_role("button", name="Aktifkan full sync nomor3").click()
+            page.get_by_role("dialog").get_by_role("button", name="Nyalakan").click()
+            expect(page.get_by_role("button", name="Aktifkan full sync nomor3")).to_have_count(0)
             page.get_by_role("button", name="Tambah server").click()
             page.fill("#sv-name", "vps2")
             page.fill("#sv-url", "http://ip-salah:3000")
@@ -193,7 +266,21 @@ def main() -> int:
             page.get_by_role("button", name="Hapus server").click()
             expect(row(page, "vps2")).to_have_count(0)
 
-        check("server: gagal tes, simpan tanpa tes, hapus", servers)
+        check("server: aktifkan NOWEB store, gagal tes, simpan tanpa tes, hapus", servers)
+
+        # ---- ChatGPT ----
+        def chatgpt():
+            page.locator("aside nav").get_by_text("ChatGPT", exact=True).click()
+            expect(page.get_by_text("https://leads.contoh.id/mcp/chatgpt")).to_be_visible()
+            expect(row(page, "ChatGPT")).to_have_count(1)
+            row(page, "ChatGPT").get_by_role("button", name="Putuskan").click()
+            page.get_by_role("dialog").get_by_role("button", name="Batal").click()
+            expect(row(page, "ChatGPT")).to_have_count(1)
+            row(page, "ChatGPT").get_by_role("button", name="Putuskan").click()
+            page.get_by_role("dialog").get_by_role("button", name="Putuskan").click()
+            expect(page.get_by_text("Belum ada sambungan.")).to_be_visible()
+
+        check("chatgpt: URL tampil, putuskan sambungan", chatgpt)
 
         # ---- Logout ----
         def logout():

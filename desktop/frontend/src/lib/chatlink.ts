@@ -8,5 +8,8 @@ export function leadFromHash(hash: string = location.hash): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** Link dari MCP ke halaman Nomor WhatsApp (untuk scan QR). */
+export const isAccountsHash = (hash: string = location.hash) => hash === "#nomor";
+
 export const chatLink = (baseUrl: string, leadId: number) =>
   `${baseUrl.replace(/\/+$/, "")}/dashboard/${chatHash(leadId)}`;

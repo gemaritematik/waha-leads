@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, isMock, isWeb } from "@/lib/api";
 import { hasWebSession } from "@/lib/web";
-import { leadFromHash } from "@/lib/chatlink";
+import { isAccountsHash, leadFromHash } from "@/lib/chatlink";
 import { SessionContext } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { AccountsPage } from "@/pages/accounts";
 import { AutoSendPage } from "@/pages/autosend";
 import { ChatPage } from "@/pages/chat";
+import { ChatGPTPage } from "@/pages/chatgpt";
 import { FilesPage } from "@/pages/files";
 import { FollowupsPage } from "@/pages/followups";
 import { LeadsPage } from "@/pages/leads";
@@ -17,18 +18,19 @@ import { ServersPage } from "@/pages/servers";
 import { StatsPage } from "@/pages/stats";
 import { TemplatesPage } from "@/pages/templates";
 
-type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "recap" | "accounts" | "servers" | "mcp";
+type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "recap" | "accounts" | "servers" | "chatgpt" | "mcp";
 
 export default function App() {
   // Web: tetap masuk setelah refresh selama token di sessionStorage masih ada.
   const [authed, setAuthed] = useState(() => isWeb && hasWebSession());
   const [notice, setNotice] = useState("");
-  const [page, setPage] = useState<Page>(() => (leadFromHash() ? "chat" : "followups"));
+  const [page, setPage] = useState<Page>(() => (leadFromHash() ? "chat" : isAccountsHash() ? "accounts" : "followups"));
 
   // Link #chat/<id> yang dibuka di tab yang sama: pindah ke halaman Chat.
   useEffect(() => {
     const onHash = () => {
       if (leadFromHash()) setPage("chat");
+      else if (isAccountsHash()) setPage("accounts");
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -94,7 +96,7 @@ export default function App() {
             <div className="text-ink-3">Admin leads</div>
           </div>
           <nav className="space-y-0.5">
-            {[...nav, { id: "servers" as Page, label: "Server WAHA", badge: null }, { id: "mcp" as Page, label: "Akses MCP", badge: null }].map((n) => (
+            {[...nav, { id: "servers" as Page, label: "Server WAHA", badge: null }, { id: "chatgpt" as Page, label: "ChatGPT", badge: null }, { id: "mcp" as Page, label: "Akses MCP", badge: null }].map((n) => (
               <button
                 key={n.id}
                 onClick={() => {
@@ -141,6 +143,7 @@ export default function App() {
           {page === "recap" && <RecapPage />}
           {page === "accounts" && <AccountsPage onGoServers={() => setPage("servers")} />}
           {page === "servers" && <ServersPage onChanged={refreshServers} />}
+          {page === "chatgpt" && <ChatGPTPage />}
           {page === "mcp" && <McpPage />}
         </main>
       </div>

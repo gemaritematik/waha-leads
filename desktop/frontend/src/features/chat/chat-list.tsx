@@ -7,20 +7,25 @@ import { NativeSelect } from "@/components/ui/input";
 import { accountLabel } from "@/lib/accounts";
 import type { Account, InboxChat } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { StoreNotice } from "./store-notice";
 import { ChatListItem } from "./chat-list-item";
 import { accKey, chatKey, displayName } from "./identity";
 
-type Tab = "all" | "unreplied" | "leads" | "others";
+export type Tab = "all" | "unreplied" | "leads" | "others" | "groups";
 const TABS: { id: Tab; label: string }[] = [
   { id: "all", label: "Semua" },
   { id: "unreplied", label: "Belum dibalas" },
   { id: "leads", label: "Leads" },
   { id: "others", label: "Bukan leads" },
+  { id: "groups", label: "Grup" },
 ];
 
 export function ChatList({
   accounts,
+  tab,
+  onTab,
   chats,
+  groups,
   filter,
   onFilter,
   multi,
@@ -28,11 +33,16 @@ export function ChatList({
   onReload,
   error,
   warnings,
+  needStore,
   activeKey,
   onOpen,
 }: {
   accounts: Account[];
+  tab: Tab;
+  onTab: (t: Tab) => void;
   chats: InboxChat[];
+  /** Isi tab Grup; null = belum dimuat. Tidak ikut hitungan tab lain. */
+  groups: InboxChat[] | null;
   filter: string; // "" = semua nomor, selain itu "server/session"
   onFilter: (v: string) => void;
   /** Tampilkan nomor WA kita di tiap baris. */
@@ -41,17 +51,19 @@ export function ChatList({
   onReload: () => void;
   error: string;
   warnings: string[];
+  /** Nomor yang penyimpanan chatnya belum aktif. */
+  needStore: Account[];
   activeKey: string;
   onOpen: (c: InboxChat) => void;
 }) {
   const [showWarn, setShowWarn] = useState(false);
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState<Tab>("all");
+  const list = tab === "groups" ? (groups ?? []) : chats;
 
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const digits = needle.replace(/\D/g, "");
-    return chats.filter((c) => {
+    return list.filter((c) => {
       if (tab === "unreplied" && (c.last_from_me || !c.last_at)) return false;
       if (tab === "leads" && !c.lead_id) return false;
       if (tab === "others" && c.lead_id) return false;
@@ -62,7 +74,7 @@ export function ChatList({
         (!!digits && c.phone.includes(digits.startsWith("0") ? "62" + digits.slice(1) : digits))
       );
     });
-  }, [chats, q, tab]);
+  }, [list, q, tab]);
 
   const counts = useMemo(
     () => ({
@@ -70,8 +82,9 @@ export function ChatList({
       unreplied: chats.filter((c) => !c.last_from_me && c.last_at).length,
       leads: chats.filter((c) => c.lead_id).length,
       others: chats.filter((c) => !c.lead_id).length,
+      groups: groups?.length,
     }),
-    [chats],
+    [chats, groups],
   );
 
   return (
@@ -120,7 +133,7 @@ export function ChatList({
               key={t.id}
               role="tab"
               aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => onTab(t.id)}
               className={cn(
                 "rounded-full px-2.5 py-0.5 text-sm",
                 tab === t.id ? "bg-accent-soft font-medium text-accent" : "bg-paper text-ink-2 hover:text-ink",
@@ -154,6 +167,8 @@ export function ChatList({
         )
       )}
 
+      <StoreNotice accounts={needStore} onDone={onReload} />
+
       <div className="min-h-0 flex-1 overflow-y-auto">
         {visible.map((c) => (
           <ChatListItem
@@ -167,7 +182,17 @@ export function ChatList({
         ))}
         {!visible.length && (
           <div className="px-4 py-10 text-center text-ink-3">
-            {loading ? "Memuat chat…" : chats.length ? "Tidak ada chat yang cocok." : "Belum ada chat."}
+            {tab === "groups"
+              ? loading || (!groups && !error)
+                ? "Memuat grup…"
+                : list.length
+                  ? "Tidak ada grup yang cocok."
+                  : !error && !warnings.length && "Belum ada grup."
+              : loading
+                ? "Memuat chat…"
+                : chats.length
+                  ? "Tidak ada chat yang cocok."
+                  : "Belum ada chat."}
           </div>
         )}
       </div>

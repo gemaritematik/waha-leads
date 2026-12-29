@@ -19,3 +19,11 @@ func (a *App) ChatLinkPattern() string {
 	}
 	return a.Cfg.PublicURL + "/dashboard/#chat/{id}"
 }
+
+// AccountsLink: alamat dashboard yang langsung membuka halaman Nomor WhatsApp.
+func (a *App) AccountsLink() string {
+	if a.Cfg.PublicURL == "" {
+		return ""
+	}
+	return a.Cfg.PublicURL + "/dashboard/#nomor"
+}

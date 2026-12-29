@@ -25,22 +25,16 @@ type OpenLead struct {
 // sudah jatuh tempo (<= today). Yang deal, tidak minat, atau pernah membalas
 // STOP tidak ikut. Urut dari yang paling lama tidak ada pesan.
 func (s *Store) OpenLeads(ctx context.Context, today string) ([]OpenLead, error) {
-	stopped, err := s.stoppedLeads(ctx)
-	if err != nil {
-		return nil, err
-	}
 	leads, err := s.queryLeads(ctx, `SELECT `+leadCols+` FROM leads
-		WHERE status IN ('membalas','minat')
-		   OR (next_followup != '' AND next_followup <= ? AND status NOT IN ('deal','tidak_minat'))
+		WHERE (status IN ('membalas','minat')
+		   OR (next_followup != '' AND next_followup <= ? AND status NOT IN ('deal','tidak_minat')))
+		  AND `+notOptedOut+`
 		ORDER BY MAX(last_inbound_at, last_outbound_at), id`, today)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]OpenLead, 0, len(leads))
 	for _, l := range leads {
-		if stopped[l.ID] {
-			continue
-		}
 		o := OpenLead{Lead: l}
 		err := s.db.QueryRowContext(ctx, `SELECT body, from_me FROM messages WHERE lead_id = ?
 			ORDER BY ts DESC, rowid DESC LIMIT 1`, l.ID).Scan(&o.LastBody, &o.LastFromMe)
@@ -50,27 +44,6 @@ func (s *Store) OpenLeads(ctx context.Context, today string) ([]OpenLead, error)
 		out = append(out, o)
 	}
 	return out, nil
-}
-
-func (s *Store) stoppedLeads(ctx context.Context) (map[int64]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT lead_id, body FROM messages
-		WHERE from_me = 0 AND lead_id IS NOT NULL AND body LIKE '%stop%'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[int64]bool{}
-	for rows.Next() {
-		var id int64
-		var body string
-		if err := rows.Scan(&id, &body); err != nil {
-			return nil, err
-		}
-		if IsStop(body) {
-			out[id] = true
-		}
-	}
-	return out, rows.Err()
 }
 
 // StopCounts: jumlah kontak yang membalas STOP per nomor pada satu hari WIB,

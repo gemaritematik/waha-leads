@@ -1,5 +1,6 @@
-import { Search, Upload, X } from "lucide-react";
+import { Search, Trash2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DELETE_LEADS_INFO, DeleteDialog } from "@/components/delete-dialog";
 import { LeadPanel } from "@/components/lead-panel";
 import { LeadsTable } from "@/components/leads-table";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ export function LeadsPage() {
   // Pilihan massal untuk isi pesan dari template.
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [notice, setNotice] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -90,8 +92,8 @@ export function LeadsPage() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-3 border-b border-line px-4 pt-4 pb-3">
           <h1 className="text-xl font-semibold">Leads</h1>
-          <span className="tabular text-ink-3">{total} total</span>
-          <div className="ml-auto flex items-center gap-2">
+          <span className="tabular whitespace-nowrap text-ink-3">{total} total</span>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <LabelFilterSelect className="w-40" labels={labels} value={label} onChange={setLabel} />
             <NativeSelect aria-label="Filter status nomor WA" className="w-40" value={waCheck} onChange={(e) => setWaCheck(e.target.value)}>
               {WA_CHECKS.map((c) => (
@@ -169,6 +171,10 @@ export function LeadsPage() {
             </span>
             <DraftsDialog leads={pickedLeads} onDone={done} />
             <AssignDialog leads={pickedLeads} accounts={accounts} onDone={done} />
+            <Button size="sm" variant="danger-outline" onClick={() => setDeleting(true)}>
+              <Trash2 />
+              Hapus
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>
               <X />
               Batalkan pilihan
@@ -210,6 +216,13 @@ export function LeadsPage() {
           id={selected}
           accounts={accounts}
           onClose={() => setSelected(undefined)}
+          onDeleted={(id) => {
+            setSelected(undefined);
+            setPicked((p) => new Set([...p].filter((x) => x !== id)));
+            setNotice("Leads dihapus.");
+            void load();
+            reloadLabels();
+          }}
           onChanged={(l) => {
             setLeads((ls) => ls.map((x) => (x.id === l.id ? l : x)));
             reloadLabels();
@@ -217,6 +230,21 @@ export function LeadsPage() {
           }}
         />
       )}
+
+      <DeleteDialog
+        open={deleting}
+        title={`Hapus ${pickedLeads.length} leads?`}
+        description={DELETE_LEADS_INFO}
+        confirmLabel={`Hapus ${pickedLeads.length} leads`}
+        onClose={() => setDeleting(false)}
+        onConfirm={async () => {
+          const ids = pickedLeads.map((l) => l.id);
+          const r = await guard(api.DeleteLeads(ids));
+          if (selected && ids.includes(selected)) setSelected(undefined);
+          done(`${r.deleted} leads dihapus.`);
+          reloadLabels();
+        }}
+      />
     </div>
   );
 }

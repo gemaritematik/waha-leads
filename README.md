@@ -14,7 +14,8 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 | Endpoint | Token | Tools |
 | --- | --- | --- |
 | `/mcp` | `MCP_TOKEN` | 20 tools harian |
-| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 20 tools harian + 5 tools admin |
+| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 20 tools harian + 8 tools admin |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 20 tools harian + 6 tools kelola nomor + 1 khusus widget |
 
 Harian:
 
@@ -30,7 +31,7 @@ Harian:
 10. `update_lead`: ubah status, catatan, jadwal follow up, dan nomor WA pemegang
 11. `list_leads`: daftar leads dengan filter status, kata kunci, dan nomor WA, plus jumlah leads per nomor
 
-Admin: `create_session` (buat nomor baru + QR), `get_qr`, `restart_session`, `set_webhook` dan `stop_session` (keduanya wajib `confirm=true`).
+Admin: `create_session` (buat nomor baru + QR), `get_qr`, `start_session`, `restart_session`, `set_chat_store`, `set_webhook`, `stop_session`, dan `delete_session`. `set_chat_store`, `set_webhook`, dan `stop_session` wajib `confirm=true`; `delete_session` dua langkah seperti `send_message`: panggilan pertama hanya pratinjau + `confirm_code` (10 menit, sekali pakai, hanya untuk sesi itu). Sesi yang QR-nya tidak sempat di-scan berstatus `FAILED` dan dipulihkan dengan `restart_session`. Di ChatGPT, `get_qr` bernama `get_session_qr`; `set_webhook` dan `stop_session` tidak ada.
 
 Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_numbers`, `list_files`, `upload_file`, `recap`, dan `recap_history` (dijelaskan di bawah).
 
@@ -38,13 +39,21 @@ Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_num
 
 **Connector claude.ai.** Connector claude.ai (Settings → Connectors) tidak bisa mengirim header `Authorization`, jadi tersedia URL dengan token di path: `/mcp/k/<MCP_TOKEN>` dan `/mcp/admin/k/<MCP_ADMIN_TOKEN>` (token salah = 404). URL lengkapnya ada di halaman Akses MCP. Perlakukan URL ini seperti password.
 
+**Connector ChatGPT.** Menyala secara bawaan begitu backend berjalan dengan `PUBLIC_URL` berupa `https`; `CHATGPT_ENABLED=false` di `.env` (lalu buat ulang container) mematikannya. Cara menyambungkan:
+
+1. Di ChatGPT buka Settings → Apps & Connectors, nyalakan Developer mode di bagian Advanced settings.
+2. Pilih Create, isi URL `https://<DOMAIN>/mcp/chatgpt`, autentikasi **OAuth**.
+3. Halaman login waha-leads terbuka. Masuk dengan username dan password admin dashboard, periksa izinnya, lalu klik **Izinkan**.
+
+Yang terbuka: tools harian ditambah `create_session`, `get_session_qr`, `start_session`, `restart_session`, `set_chat_store`, dan `delete_session`. `set_chat_store` menyalakan atau mematikan penyimpanan chat (NOWEB store) dan full sync. `get_session_qr` menampilkan QR sebagai widget yang memperbarui diri (MCP Apps), dengan bantuan `get_session_status` yang khusus widget. Setelah tools berubah, muat ulang plugin di chatgpt.com/plugins. Semua sambungan putus bila username atau password admin diganti. Reverse proxy harus meneruskan `/.well-known/oauth-*` dan mengirim `X-Forwarded-For`. Tanpa `PUBLIC_URL` https, path connector dijawab 503 dan layanan lain tetap jalan. Rancangan, keamanan, dan semua pengaturan: [docs/chatgpt-connector.md](docs/chatgpt-connector.md).
+
 **Link ruang chat per leads.** `https://<DOMAIN>/dashboard/#chat/<id leads>` langsung membuka chat leads itu lewat nomor yang memegangnya (login dulu kalau belum). Tombol **Salin link** ada di kepala ruang chat. MCP memberikannya sebagai `chat_link` (`get_lead`, `recap`) atau `chat_link_pola` (`list_leads`, `list_followups`), diambil dari `PUBLIC_URL`. Ruang chat juga menampilkan balasan yang tercatat lewat ID `@lid`.
 
 **Balasan cepat.** Ketik `/` di awal kotak ketik halaman Chat untuk memilih kalimat tersimpan (saring dengan mengetik shortcut-nya, ↑↓ lalu Enter/Tab atau klik; Esc menutup). Memilih hanya mengisi kotak ketik, tidak pernah mengirim. `{nama}`, `{kategori}`, `{alamat}`, `{nomor}` diisi dari leads yang sedang dibuka; yang kosong dihapus. Tambah/ubah/hapus lewat tombol **Tambah** / **Kelola** di daftar itu (terpisah dari template auto kirim; API: `/api/quick-replies`, khusus admin).
 
 **`list_leads` ringkas.** Default berisi kolom ringkas (id, nama, nomor, label, status, wa_check, pemegang, ada_pesan, follow_up), 100 baris per halaman (maks 500) dengan `total` dan `next_offset`; `detail=true` untuk semua kolom (maks 100). Setelah tools berubah (rilis baru), klien MCP perlu menyambung ulang supaya daftar tools-nya diperbarui.
 
-**Label & pesan per leads dari CSV.** Impor CSV dari dashboard mengenali kolom `nama`, `nomor` (wajib), `label` (atau `kategori`: bimbel, laundry, ...), `alamat`, `sumber`, `pesan` (teks pesan auto kirim, boleh `{nama}` dst.), dan `template` (nama template tersimpan, dipakai kalau `pesan` kosong). Pesan disimpan di baris leads yang sama dan itulah yang dikirim rotator. Nomor yang sudah ada tidak ditimpa; hanya label dan pesan yang masih kosong yang diisi. Label bisa diubah di panel leads, difilter di tabel (`GET /api/leads?label=`, `"-"` = belum berlabel), dihitung per label (`GET /api/leads/labels`), dan dipakai untuk isi pesan massal. MCP: `list_leads` (`label`, `per_label`, `ada_pesan`), `update_lead` (`label`), `import_leads` (tanpa kolom `pesan`/`template`).
+**Label & pesan per leads dari CSV.** Impor CSV dari dashboard mengenali kolom `nama`, `nomor` (wajib), `label` (atau `kategori`: orang tua, siswa, ...), `alamat`, `sumber`, `pesan` (teks pesan auto kirim, boleh `{nama}` dst.), dan `template` (nama template tersimpan, dipakai kalau `pesan` kosong). Pesan disimpan di baris leads yang sama dan itulah yang dikirim rotator. Nomor yang sudah ada tidak ditimpa; hanya label dan pesan yang masih kosong yang diisi. Label bisa diubah di panel leads, difilter di tabel (`GET /api/leads?label=`, `"-"` = belum berlabel), dihitung per label (`GET /api/leads/labels`), dan dipakai untuk isi pesan massal. MCP: `list_leads` (`label`, `per_label`, `ada_pesan`), `update_lead` (`label`), `import_leads` (tanpa kolom `pesan`/`template`).
 
 **Template, auto kirim (rotator), cek nomor.**
 - *Template pesan* (menu Template pesan, MCP hanya baca: `list_templates`/`render_template`): isian `{nama}`, `{kategori}`, `{alamat}`, `{nomor}` diisi dari data leads; isian kosong dihapus rapi.
@@ -58,13 +67,17 @@ Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_num
 
 **Webhook per nomor.** Nomor yang dibuat dari sistem langsung dipasangi webhook. Untuk nomor yang sudah ada di WAHA, pasang dari dashboard (Nomor WhatsApp → kolom Webhook leads → Pasang) atau `set_webhook`, memakai API key WAHA yang tersimpan. Sistem hanya menambah/melepas webhook miliknya; webhook aplikasi lain dan config lain di sesi itu dibiarkan. Statusnya: terpasang, belum, atau perlu diperbarui (alamat/rahasia lama). WAHA me-restart sesi saat config berubah. Server WAHA bisa dipakai bersama aplikasi lain, jadi pasang hanya di nomor untuk leads.
 
+**Penyimpanan chat (NOWEB store) dan full sync.** Tanpa store, engine NOWEB tidak menyimpan chat dan halaman Chat kosong. Nomor yang dibuat dari sistem (dashboard maupun MCP) langsung memakai store dan full sync; `WAHA_NOWEB_FULL_SYNC=false` di `.env` membuat nomor baru tanpa full sync. Untuk nomor yang sudah ada, buka **Server WAHA** → kolom Penyimpanan chat → **Aktifkan** atau **Aktifkan full sync**; config lain di sesi itu dibiarkan dan WAHA me-restart sesinya. WAHA menarik riwayat saat QR di-scan, jadi untuk nomor yang sudah tersambung riwayat lama mungkin baru muncul setelah logout lalu scan QR ulang. Full sync memakai disk lebih banyak.
+
 **Beberapa nomor WA.** Tiap leads mencatat nomor WA kita yang memegangnya (`wa_server`/`wa_session`): otomatis nomor yang terakhir chat dengannya (masuk maupun keluar), atau diatur manual dari dashboard / `update_lead` untuk membagi leads. Daftar leads dan follow up bisa difilter per nomor.
 
-Status leads: `belum_dichat`, `sudah_dichat`, `membalas`, `minat`, `tidak_minat`, `deal`. Webhook otomatis menaikkan status jadi `sudah_dichat` saat kamu mengirim, dan `membalas` saat leads membalas. Nomor asing yang mengirim pesan otomatis jadi leads baru dengan sumber `whatsapp_masuk`.
+Status leads: `belum_dichat`, `sudah_dichat`, `membalas`, `minat`, `tidak_minat`, `deal` (tampil sebagai **Closing** di dashboard). Webhook otomatis menaikkan status jadi `sudah_dichat` saat kamu mengirim, dan `membalas` saat leads membalas. Nomor asing yang mengirim pesan otomatis jadi leads baru dengan sumber `whatsapp_masuk`.
 
 ## Kirim file
 
 Di dashboard, halaman Chat: tombol lampiran, tarik-lepas, atau tempel. JPG, PNG, atau PDF, maksimal 16 MB, satu file per pesan. Ada pratinjau sebelum terkirim, dan jeda kontak baru berlaku sama seperti teks. File yang terkirim disimpan di `media/` di sebelah database (ikut dibackup bersama folder `data/`) dan tidak dihapus otomatis. Auto kirim belum bisa mengirim file.
+
+**Hapus chat dan leads.** Ikon tempat sampah di kepala ruang chat menghapus chat dari dashboard: riwayat tercatatnya dihapus dan chat muncul lagi hanya kalau ada pesan baru. Chat di WhatsApp tidak dihapus, karena engine NOWEB di WAHA tidak mendukungnya, jadi MCP `list_chats`/`read_chat` masih bisa membacanya. Leads dihapus dari panel leads, atau massal dengan mencentang tabel Leads; catatan dan riwayat chat tercatatnya ikut terhapus permanen. Kontak yang pernah membalas STOP tetap diingat: kalau nomornya diimpor lagi, ia tidak masuk antrian auto kirim. API: `DELETE /api/inbox/chats?server=&session=&chat=` dan `POST /api/leads/delete` `{"lead_ids"}`.
 
 **File siap kirim.** Menu *File siap kirim* menyimpan file yang sering dipakai (brosur, price list). Pilih dari Chat lewat tombol *File tersimpan*, atau lewat MCP: `list_files`, lalu `send_message` dengan `file_id` (`text` jadi caption), pratinjau dulu dan kirim dengan `confirm_code`. Lewat MCP juga bisa menambah file dengan `upload_file` (`label`, lalu `url` atau `data_base64`): server mengunduh dari link `https` publik, termasuk link Google Drive yang aksesnya "siapa saja yang memiliki link". Alamat internal ditolak. `upload_file` juga menerima `data_base64` (base64 polos atau data URI, misalnya keluaran perintah `base64 gambar.png`) sebagai pengganti `url`; file yang rusak atau terpotong ditolak. Base64 diketik ke dalam pemanggilan tool oleh klien MCP, jadi praktis untuk skrip atau otomasi dan file kecil; gambar yang hanya dilampirkan di chat Claude tidak otomatis menjadi base64. Menghapus file hanya dari dashboard.
 
@@ -73,7 +86,7 @@ Di dashboard, halaman Chat: tombol lampiran, tarik-lepas, atau tempel. JPG, PNG,
 Tiap jam, di jam aktif WIB, server mengirim satu pesan rekap lewat WAHA ke grup-grup WhatsApp internal yang dipilih. **Bawaannya mati**; nyalakan dari dashboard, menu *Rekap grup* (ada pratinjau yang tidak mengirim apa pun).
 
 - **Isi**: judul tanggal dan jam; satu baris per nomor kita (nomor HP, terkirim, gagal, balasan, STOP hari ini); total, minat/tidak minat, antrian, status auto kirim; lalu **Perlu di-follow up**.
-- **Leads terbuka** = status `membalas` atau `minat`, ditambah yang jadwal follow up-nya jatuh tempo (kecuali `deal`/`tidak_minat`). Kontak yang pernah membalas STOP dan nomor kita sendiri tidak ikut. Urut dari yang paling lama tidak ada pesan; "topik" adalah potongan pesan terakhir di chat itu. Balasan otomatis ikut terhitung sebagai balasan, jadi tandai `tidak_minat` leads yang sudah selesai supaya daftarnya tetap pendek.
+- **Leads terbuka** = status `membalas` atau `minat`, ditambah yang jadwal follow up-nya jatuh tempo (kecuali `deal`/`tidak_minat`). Kontak yang pernah membalas STOP (diingat per nomor, juga setelah chat atau leads-nya dihapus) dan nomor kita sendiri tidak ikut. Urut dari yang paling lama tidak ada pesan; "topik" adalah potongan pesan terakhir di chat itu. Balasan otomatis ikut terhitung sebagai balasan, jadi tandai `tidak_minat` leads yang sudah selesai supaya daftarnya tetap pendek.
 - **Pengaturan**: grup tujuan, boleh lebih dari satu, dicentang dari daftar grup yang dibaca dari WAHA (bawaan "All Sodikin Nomor"), jam aktif (bawaan 05–21), nomor pengirim (bawaan `sodikin-leads-4`) dan cadangan berurutan (bawaan `sodikin-leads-4-realme-2`, `sodikin-leads-2`). Nomor yang mengirim harus anggota grupnya; tiap grup dicoba sendiri-sendiri, dan coba ulang hanya untuk grup yang belum menerima. Daftar grup dibaca dari nomor yang webhook-nya terpasang serta nomor pengirim dan cadangan. Cadangan dipakai kalau sesi utama tidak `WORKING` atau WAHA menolak kirim. Kalau koneksi ke WAHA putus di tengah kirim, tidak dikirim ulang supaya grup tidak dapat dobel. Kalau pasti tidak terkirim, dicoba lagi tiap 10 menit, paling banyak 3 kali per jam.
 - **Log**: tiap percobaan dicatat (disimpan 120 hari). Kiriman rekap tidak masuk statistik kirim dan tidak kena jeda kontak baru.
 - **MCP** (hanya baca): `recap` (semua nomor, atau satu lewat `session`/`phone`) dan `recap_history`.
@@ -183,7 +196,8 @@ Menu **Chat** di dashboard menampilkan percakapan WhatsApp ala WhatsApp Web: daf
 
 - **Nomor yang tampil:** hanya nomor yang webhook sistem ini terpasang (status `on` di halaman Nomor WhatsApp). Sesi lain di server WAHA yang sama, misalnya milik bisnis lain, tidak tampil dan dijawab 403 kalau diminta langsung lewat API. Daftar nomor disimpan 30 detik dan langsung diperbarui saat webhook dipasang atau dilepas.
 - **Filter:** semua nomor atau per nomor; tab Semua, Belum dibalas (pesan terakhir dari kontak), Leads, Bukan leads; cari nama, label, atau nomor (boleh `08…`).
-- **Isi chat** dibaca langsung dari WAHA (100 pesan terakhir) dan hanya membaca: status leads tidak berubah karena membuka chat. Grup, saluran, dan status tidak ditampilkan. Kontak `@lid` dicocokkan ke leads lewat nomor yang ditanyakan ke WAHA.
+- **Isi chat** dibaca langsung dari WAHA (100 pesan terakhir) dan hanya membaca: status leads tidak berubah karena membuka chat. Saluran dan status tidak ditampilkan. Kontak `@lid` dicocokkan ke leads lewat nomor yang ditanyakan ke WAHA.
+- **Grup:** tab Grup menampilkan grup yang diikuti nomor-nomor itu, lengkap dengan pengirim tiap pesan (nama profil WhatsApp, nama leads, nomor, atau "Anggota grup" kalau nomornya disembunyikan). Grup hanya bisa dibaca: tidak bisa dibalas dari dashboard (server juga menolak), tidak dihitung di tab lain, dan tidak pernah dicatat sebagai leads atau pesan.
 - **Kirim:** Enter mengirim, Shift+Enter baris baru. Memakai alur kirim yang sama dengan panel leads (`/api/messages/prepare` + `confirm`): kontak yang sudah pernah membalas langsung terkirim; kontak baru minta konfirmasi dulu karena memicu jeda nomor (`COLD_SEND_INTERVAL`).
 - **Pembaruan:** daftar chat tiap 30 detik, chat yang dibuka tiap 10 detik, berhenti saat tab tidak terlihat.
 

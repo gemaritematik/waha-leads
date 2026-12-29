@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"strconv"
 	"time"
 )
 
@@ -129,15 +131,24 @@ type webhook struct {
 	Events []string `json:"events"`
 }
 
+// nowebFullSync: sesi baru menarik riwayat chat selengkap mungkin (lebih banyak
+// makan disk). Bawaannya menyala; WAHA_NOWEB_FULL_SYNC=false mematikannya.
+func nowebFullSync() bool {
+	on, err := strconv.ParseBool(os.Getenv("WAHA_NOWEB_FULL_SYNC"))
+	return err != nil || on
+}
+
 // POST /api/sessions — membuat dan langsung menyalakan sesi, dengan webhook
 // ke sistem ini supaya chat masuk tercatat.
+//
+// Store NOWEB selalu diaktifkan, bawaannya dengan full sync: tanpa itu engine NOWEB tidak menyimpan chat,
+// dan harus diputuskan sebelum QR di-scan. Engine lain mengabaikan blok ini.
 func (c *Client) CreateSession(ctx context.Context, name, webhookURL string) (*Session, error) {
-	body := map[string]any{"name": name, "start": true}
+	config := map[string]any{"noweb": map[string]any{"store": map[string]any{"enabled": true, "fullSync": nowebFullSync()}}}
 	if webhookURL != "" {
-		body["config"] = map[string]any{
-			"webhooks": []webhook{{URL: webhookURL, Events: WebhookEvents}},
-		}
+		config["webhooks"] = []webhook{{URL: webhookURL, Events: WebhookEvents}}
 	}
+	body := map[string]any{"name": name, "start": true, "config": config}
 	var out Session
 	err := c.do(ctx, http.MethodPost, "/api/sessions", nil, body, &out)
 	return &out, err
@@ -155,6 +166,11 @@ func (c *Client) GetSession(ctx context.Context, name string) (*Session, error) 
 func (c *Client) UpdateSessionConfig(ctx context.Context, name string, config map[string]any) error {
 	return c.do(ctx, http.MethodPut, "/api/sessions/"+url.PathEscape(name), nil,
 		map[string]any{"name": name, "config": config}, nil)
+}
+
+// DELETE /api/sessions/{name}: matikan, logout, dan hapus sesi.
+func (c *Client) DeleteSession(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodDelete, "/api/sessions/"+url.PathEscape(name), nil, nil, nil)
 }
 
 // WebhookEvents yang dibutuhkan sistem ini.
@@ -210,9 +226,17 @@ type ChatOverview struct {
 
 // GET /api/{session}/chats/overview?limit=N
 func (c *Client) ChatsOverview(ctx context.Context, session string, limit int) ([]ChatOverview, error) {
+	return c.ChatsOverviewPage(ctx, session, limit, 0)
+}
+
+// ChatsOverviewPage: seperti ChatsOverview, mulai dari urutan ke-offset.
+func (c *Client) ChatsOverviewPage(ctx context.Context, session string, limit, offset int) ([]ChatOverview, error) {
+	q := url.Values{"limit": {fmt.Sprint(limit)}}
+	if offset > 0 {
+		q.Set("offset", fmt.Sprint(offset))
+	}
 	var out []ChatOverview
-	err := c.do(ctx, http.MethodGet, "/api/"+url.PathEscape(session)+"/chats/overview",
-		url.Values{"limit": {fmt.Sprint(limit)}}, nil, &out)
+	err := c.do(ctx, http.MethodGet, "/api/"+url.PathEscape(session)+"/chats/overview", q, nil, &out)
 	return out, err
 }
 
@@ -220,10 +244,22 @@ func (c *Client) ChatsOverview(ctx context.Context, session string, limit int) (
 // Urutan dari WAHA: terbaru dulu.
 func (c *Client) Messages(ctx context.Context, session, chatID string, limit int) ([]Message, error) {
 	var out []Message
-	err := c.do(ctx, http.MethodGet,
-		"/api/"+url.PathEscape(session)+"/chats/"+url.PathEscape(chatID)+"/messages",
-		url.Values{"limit": {fmt.Sprint(limit)}, "downloadMedia": {"false"}}, nil, &out)
+	err := c.messages(ctx, session, chatID, limit, &out)
 	return out, err
+}
+
+// GET /api/{session}/chats/{chatId}/messages, seperti Messages, dengan data
+// pengirim untuk chat grup.
+func (c *Client) GroupMessages(ctx context.Context, session, chatID string, limit int) ([]GroupMessage, error) {
+	var out []GroupMessage
+	err := c.messages(ctx, session, chatID, limit, &out)
+	return out, err
+}
+
+func (c *Client) messages(ctx context.Context, session, chatID string, limit int, out any) error {
+	return c.do(ctx, http.MethodGet,
+		"/api/"+url.PathEscape(session)+"/chats/"+url.PathEscape(chatID)+"/messages",
+		url.Values{"limit": {fmt.Sprint(limit)}, "downloadMedia": {"false"}}, nil, out)
 }
 
 // POST /api/sendText

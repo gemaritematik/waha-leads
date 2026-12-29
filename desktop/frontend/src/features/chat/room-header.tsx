@@ -1,10 +1,10 @@
-import { Check, Link2, PanelRightClose, PanelRightOpen, RefreshCw } from "lucide-react";
+import { Check, Link2, PanelRightClose, PanelRightOpen, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { accountLabel } from "@/lib/accounts";
 import type { Account, InboxChat, Lead } from "@/lib/api";
 import { cn, formatPhone } from "@/lib/utils";
 import { Avatar } from "./avatar";
-import { displayName } from "./identity";
+import { displayName, isGroup } from "./identity";
 
 export function RoomHeader({
   chat,
@@ -16,6 +16,7 @@ export function RoomHeader({
   onTogglePanel,
   loading,
   onReload,
+  onDelete,
 }: {
   chat: InboxChat;
   lead: Lead | null;
@@ -26,6 +27,7 @@ export function RoomHeader({
   onTogglePanel: () => void;
   loading: boolean;
   onReload: () => void;
+  onDelete: () => void;
 }) {
   const leadId = lead?.id ?? chat.lead_id;
   return (
@@ -34,10 +36,10 @@ export function RoomHeader({
       <div className="min-w-0 flex-1">
         <div className="truncate text-[15px] font-medium">{displayName(chat)}</div>
         <div className="truncate text-sm text-ink-3">
-          {chat.phone ? formatPhone(chat.phone) : "Nomor tersembunyi"}
+          {isGroup(chat) ? "Grup" : chat.phone ? formatPhone(chat.phone) : "Nomor tersembunyi"}
           {" · lewat "}
           {accountLabel(accounts, chat.server, chat.session)}
-          {!chat.lead_id && !lead && " · bukan leads"}
+          {!isGroup(chat) && !chat.lead_id && !lead && " · bukan leads"}
         </div>
       </div>
       {leadId && (
@@ -62,6 +64,11 @@ export function RoomHeader({
       <Button variant="ghost" size="icon" onClick={onReload} aria-label="Muat ulang chat" title="Muat ulang">
         <RefreshCw className={cn(loading && "animate-spin")} />
       </Button>
+      {!isGroup(chat) && (
+        <Button variant="ghost" size="icon" className="hover:text-danger" onClick={onDelete} aria-label="Hapus chat" title="Hapus chat">
+          <Trash2 />
+        </Button>
+      )}
     </header>
   );
 }
