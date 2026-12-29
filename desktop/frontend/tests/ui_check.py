@@ -282,6 +282,63 @@ def main() -> int:
 
         check("chatgpt: URL tampil, putuskan sambungan", chatgpt)
 
+        # ---- Penyedia AI, persona, auto follow up ----
+        def ai_providers():
+            page.locator("aside nav").get_by_text("Penyedia AI", exact=True).click()
+            expect(row(page, "Gemini kantor")).to_contain_text("Utama")
+            row(page, "OpenRouter cadangan").get_by_role("button", name="Jadikan utama").click()
+            expect(page.get_by_text("tes penyedia AI gagal")).to_be_visible()
+            page.get_by_role("button", name="Tambah penyedia").click()
+            dlg = page.get_by_role("dialog")
+            dlg.get_by_text("OpenAI", exact=True).click()
+            dlg.get_by_role("button", name="Lanjut").click()
+            page.fill("#ai-name", "OpenAI tes")
+            page.fill("#ai-key", "sk-salah")
+            dlg.get_by_role("button", name="Cek key dan ambil model").click()
+            expect(dlg.get_by_text("API key ditolak")).to_be_visible()
+            page.fill("#ai-key", "sk-contoh-9876")
+            dlg.get_by_role("button", name="Cek key dan ambil model").click()
+            dlg.get_by_text("model-contoh-c", exact=True).click()
+            dlg.get_by_role("button", name="Tes dan simpan").click()
+            expect(row(page, "OpenAI tes")).to_contain_text("model-contoh-c")
+            row(page, "OpenAI tes").get_by_role("button", name="Jadikan utama").click()
+            expect(row(page, "OpenAI tes")).to_contain_text("Utama")
+
+        check("penyedia AI: tambah 3 langkah, key salah, jadikan utama", ai_providers)
+
+        def personas():
+            page.locator("aside nav").get_by_text("Persona", exact=True).click()
+            page.get_by_role("button", name="Buat contoh").click()
+            expect(page.get_by_text("Halo Bu Rina, bagaimana hasil diskusinya")).to_be_visible()
+            page.fill("#ps-facts", "Biaya 100")
+            page.get_by_role("button", name="Simpan persona").click()
+            expect(page.get_by_text("Tersimpan.")).to_be_visible()
+
+        check("persona: coba dan simpan", personas)
+
+        def auto_follow_up():
+            page.locator("aside nav").get_by_text("Auto follow up", exact=True).click()
+            expect(page.get_by_role("heading", name="Menunggu ditinjau (3)")).to_be_visible()
+            expect(page.locator("#fu-ai option:checked")).to_have_text("OpenAI tes")
+            page.get_by_role("button", name="Setujui").first.click()
+            expect(page.get_by_role("heading", name="Menunggu giliran kirim (1)")).to_be_visible()
+            page.get_by_role("button", name="Ubah").first.click()
+            page.get_by_label("Isi pesan").fill("Hai Dimas, apa kabar?")
+            page.get_by_role("button", name="Simpan dan setujui").click()
+            expect(page.get_by_text("Hai Dimas, apa kabar?")).to_be_visible()
+            page.get_by_role("button", name="Buang").first.click()
+            expect(page.get_by_text("Tidak ada draft yang menunggu.")).to_be_visible()
+            page.fill("#fu-days", "3, 6")
+            page.get_by_role("button", name="Simpan aturan").click()
+            expect(page.get_by_role("button", name="Simpan aturan")).to_have_count(0)
+            page.get_by_role("button", name="Nyalakan").click()
+            page.get_by_role("dialog").get_by_role("button", name="Nyalakan").click()
+            expect(page.get_by_text("● Berjalan")).to_be_visible()
+            page.get_by_role("button", name="Matikan").click()
+            expect(page.get_by_role("button", name="Nyalakan")).to_be_visible()
+
+        check("auto follow up: tinjau draft, ubah aturan, nyalakan, matikan", auto_follow_up)
+
         # ---- Logout ----
         def logout():
             page.get_by_role("button", name="Keluar").click()

@@ -13,9 +13,9 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 
 | Endpoint | Token | Tools |
 | --- | --- | --- |
-| `/mcp` | `MCP_TOKEN` | 20 tools harian |
-| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 20 tools harian + 8 tools admin |
-| `/mcp/chatgpt` | Login OAuth dengan akun admin | 20 tools harian + 6 tools kelola nomor + 1 khusus widget |
+| `/mcp` | `MCP_TOKEN` | 25 tools harian |
+| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 25 tools harian + 10 tools admin |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 25 tools harian + 6 tools kelola nomor + 2 tools AI + 1 khusus widget |
 
 Harian:
 
@@ -34,6 +34,8 @@ Harian:
 Admin: `create_session` (buat nomor baru + QR), `get_qr`, `start_session`, `restart_session`, `set_chat_store`, `set_webhook`, `stop_session`, dan `delete_session`. `set_chat_store`, `set_webhook`, dan `stop_session` wajib `confirm=true`; `delete_session` dua langkah seperti `send_message`: panggilan pertama hanya pratinjau + `confirm_code` (10 menit, sekali pakai, hanya untuk sesi itu). Sesi yang QR-nya tidak sempat di-scan berstatus `FAILED` dan dipulihkan dengan `restart_session`. Di ChatGPT, `get_qr` bernama `get_session_qr`; `set_webhook` dan `stop_session` tidak ada.
 
 Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_numbers`, `list_files`, `upload_file`, `recap`, dan `recap_history` (dijelaskan di bawah).
+
+**AI di MCP.** Semua endpoint: `list_ai_providers`, `check_ai_health` (mengetes tiap penyedia dengan modelnya), `list_ai_models`, `list_personas`, dan `followup_status`. Hanya di ChatGPT dan admin: `select_ai` (pilih penyedia dan model; dites dulu, dan tidak berubah kalau gagal) dan `save_persona` (mengganti persona lama perlu `confirm=true`). API key hanya diisi dari dashboard.
 
 **Automation di MCP hanya-baca.** Lewat MCP hanya bisa melihat: `list_templates`, `render_template`, `autosend_status` (nomor pengirim, jeda, jam aktif, antrian, log), `stats` (ringkasan monitoring harian), dan `list_leads ada_pesan=true` (leads yang sudah dipasangi pesan). Mengubah template, memasang pesan ke leads, dan menyalakan/mematikan rotator hanya dari dashboard. `update_lead` tidak menerima `draft`, dan kolom `pesan`/`template` di `import_leads` lewat MCP diabaikan.
 
@@ -80,6 +82,23 @@ Di dashboard, halaman Chat: tombol lampiran, tarik-lepas, atau tempel. JPG, PNG,
 **Hapus chat dan leads.** Ikon tempat sampah di kepala ruang chat menghapus chat dari dashboard: riwayat tercatatnya dihapus dan chat muncul lagi hanya kalau ada pesan baru. Chat di WhatsApp tidak dihapus, karena engine NOWEB di WAHA tidak mendukungnya, jadi MCP `list_chats`/`read_chat` masih bisa membacanya. Leads dihapus dari panel leads, atau massal dengan mencentang tabel Leads; catatan dan riwayat chat tercatatnya ikut terhapus permanen. Kontak yang pernah membalas STOP tetap diingat: kalau nomornya diimpor lagi, ia tidak masuk antrian auto kirim. API: `DELETE /api/inbox/chats?server=&session=&chat=` dan `POST /api/leads/delete` `{"lead_ids"}`.
 
 **File siap kirim.** Menu *File siap kirim* menyimpan file yang sering dipakai (brosur, price list). Pilih dari Chat lewat tombol *File tersimpan*, atau lewat MCP: `list_files`, lalu `send_message` dengan `file_id` (`text` jadi caption), pratinjau dulu dan kirim dengan `confirm_code`. Lewat MCP juga bisa menambah file dengan `upload_file` (`label`, lalu `url` atau `data_base64`): server mengunduh dari link `https` publik, termasuk link Google Drive yang aksesnya "siapa saja yang memiliki link". Alamat internal ditolak. `upload_file` juga menerima `data_base64` (base64 polos atau data URI, misalnya keluaran perintah `base64 gambar.png`) sebagai pengganti `url`; file yang rusak atau terpotong ditolak. Base64 diketik ke dalam pemanggilan tool oleh klien MCP, jadi praktis untuk skrip atau otomasi dan file kecil; gambar yang hanya dilampirkan di chat Claude tidak otomatis menjadi base64. Menghapus file hanya dari dashboard.
+
+## Auto follow up dengan AI
+
+AI menulis pesan lanjutan untuk leads yang belum membalas pesan terakhir kita. **Bawaannya mati.** Urutan menyiapkannya di dashboard:
+
+1. **Penyedia AI**: tambah penyedia (Gemini, OpenAI, Claude, OpenRouter, DeepSeek, atau Custom berformat OpenAI), isi API key, lalu pilih model. Yang bertanda **Utama** dipakai menulis. API key disimpan terenkripsi; alamat harus https publik.
+2. **Persona**: gaya bicara dan fakta yang boleh disebut. Bisa dicoba tanpa mengirim apa pun.
+3. **Auto follow up**: pilih persona, mode, leads, dan hari, lalu nyalakan.
+
+- **Siapa**: leads yang pesan terakhirnya dari kita, berstatus `sudah_dichat` atau `membalas` ("belum balas") dan/atau `minat`. Tidak ikut: leads di nomor yang mati atau tanpa webhook (balasannya tidak tercatat), yang pernah STOP, obrolan yang lebih lama dari 30 hari, nomor yang tidak terdaftar di WhatsApp, dan leads yang jadwal follow up-nya diisi manual ke tanggal mendatang.
+- **Kapan**: hari ke-2, 4, dan 7 sejak pesan terakhir kita (bisa diubah, maks 5 kali), hanya di jam aktif WIB. Seri berhenti saat kontak membalas. Draft yang dibuang tidak ditulis ulang sampai ada pesan baru dari kita.
+- **Mode**: *Tinjau dulu* (bawaan) menunggu persetujuan tiap draft. *Kirim otomatis* langsung mengantre, kecuali draft yang memuat angka, link, atau isian kosong di luar daftar fakta.
+- **Kirim**: riwayat chat dibaca ulang dari WAHA tepat sebelum kirim; kalau kontak sudah membalas, draft dibuang. Kalau riwayat tidak bisa dibaca (sesi mati, penyimpanan chat mati), tidak dikirim. Jeda per nomor dihitung bersama Auto kirim, dan follow up didahulukan.
+- **Data yang dikirim ke penyedia**: persona, nama dan label leads, serta 20 pesan terakhir. Nomor telepon tidak dikirim, kecuali tertulis di dalam chat.
+- **Batas**: `100` draft per hari (bisa diubah). Kalau penyedia gagal, penulisan dicoba lagi 10 menit kemudian dan alasannya tampil di dashboard.
+
+API (admin): `/api/ai/providers`, `/api/ai/models`, `/api/personas`, `/api/persona-preview`, `/api/followup`, `/api/followup/drafts/{id}/approve` dan `/discard`.
 
 ## Rekap leads otomatis ke grup
 

@@ -40,6 +40,14 @@ type App struct {
 	// Fetcher mengunduh file dari link (upload_file). Bawaannya hanya mau
 	// menghubungi alamat publik; diganti di tes.
 	Fetcher *http.Client
+	// AIHTTP menghubungi penyedia AI; juga hanya ke alamat publik.
+	AIHTTP *http.Client
+
+	// Auto follow up: masalah terakhir dan yang sedang ditunda.
+	followMu      sync.Mutex
+	followErr     string
+	followRetryAt time.Time
+	followSkips   map[int64]time.Time
 
 	srvMu   sync.RWMutex
 	clients map[string]*waha.Client
@@ -56,7 +64,7 @@ type App struct {
 // New membuat App dan memuat server dari database. Server di config.yaml
 // yang belum ada di database dimasukkan dulu (isian awal).
 func New(ctx context.Context, cfg *config.Config, st *store.Store, box *secret.Box) (*App, error) {
-	a := &App{Cfg: cfg, Store: st, Box: box, clients: map[string]*waha.Client{}, now: time.Now, pending: map[string]pendingSend{}, CheckGap: 700 * time.Millisecond, Fetcher: safeFetcher()}
+	a := &App{Cfg: cfg, Store: st, Box: box, clients: map[string]*waha.Client{}, now: time.Now, pending: map[string]pendingSend{}, CheckGap: 700 * time.Millisecond, Fetcher: safeFetcher(), AIHTTP: aiHTTP(), followSkips: map[int64]time.Time{}}
 	for _, s := range cfg.Servers {
 		enc, err := box.Encrypt(s.APIKey)
 		if err != nil {
