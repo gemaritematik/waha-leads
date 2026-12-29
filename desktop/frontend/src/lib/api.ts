@@ -178,41 +178,6 @@ export interface AutoSendStatus {
   events: AutoEvent[];
 }
 
-/** Rekap leads tiap jam ke grup WhatsApp internal. */
-export interface RecapConfig {
-  enabled: boolean;
-  server: string;
-  session: string;
-  /** Dicoba berurutan kalau nomor utama mati. */
-  backups: { Server: string; Session: string }[];
-  /** Grup tujuan; tiap grup mendapat rekap yang sama. */
-  chat_ids: string[];
-  start_hour: number;
-  end_hour: number;
-}
-
-export interface RecapLog {
-  id: number;
-  at: string;
-  server?: string;
-  session?: string;
-  chat_id: string;
-  ok: boolean;
-  error?: string;
-}
-
-export interface RecapGroup {
-  id: string;
-  name: string;
-  /** Nomor kita yang menjadi anggota grup. */
-  sessions: { Server: string; Session: string }[];
-}
-
-export interface RecapStatus {
-  config: RecapConfig;
-  history: RecapLog[];
-}
-
 export interface NumberCheck {
   input: string;
   phone?: string;
@@ -815,6 +780,26 @@ export interface ChatReplyState {
   reason?: string;
 }
 
+/** Satu leads di satu nomor; server dan session kosong = nomor pemegangnya. */
+export interface HandlerRef {
+  server: string;
+  session: string;
+  lead_id: number;
+}
+
+/** Siapa yang memegang percakapan sekarang. */
+export interface Handler extends HandlerRef {
+  handler: "ai" | "cs";
+  /** false = auto balas tidak berlaku untuk kontak ini; lihat reason. */
+  can_assign: boolean;
+  reason?: string;
+  /** Kapan kembali ke AI; -1 = sampai diserahkan, 0 = tidak diketahui. */
+  until: number;
+  /** false = tulisan AI ditinjau dulu. */
+  auto: boolean;
+  needs_human: boolean;
+}
+
 export interface Api {
   GetSettings(): Promise<Settings>;
   Login(baseUrl: string, username: string, password: string): Promise<{ expiresAt: string }>;
@@ -903,6 +888,9 @@ export interface Api {
   AutoReplyHistory(before: number): Promise<{ entries: AutoReply[] }>;
   /** Simulasi; tidak mengirim dan tidak menyimpan. */
   TestAutoReply(input: { message: string; server: string; session: string; persona_id: number }): Promise<ReplyTest>;
+  Handlers(items: HandlerRef[]): Promise<{ handlers: Handler[] }>;
+  /** Yang auto balasnya tidak berlaku dilewati (skipped). */
+  AssignHandler(items: HandlerRef[], to: "ai" | "cs"): Promise<{ updated: number; skipped: number }>;
   ChatReplyState(server: string, session: string, leadId: number): Promise<ChatReplyState>;
   ApplyDrafts(input: DraftInput): Promise<{ updated: number }>;
   /** Calon leads yang cocok dengan filter, untuk ditinjau sebelum diisi pesan. */
@@ -916,12 +904,6 @@ export interface Api {
   AutoSendStatus(): Promise<AutoSendStatus>;
   SetAutoSend(cfg: AutoSendConfig): Promise<AutoSendStatus>;
   CheckNumbers(input: CheckInput): Promise<CheckReport>;
-  RecapStatus(): Promise<RecapStatus>;
-  SetRecap(cfg: RecapConfig): Promise<RecapStatus>;
-  /** Grup WhatsApp yang bisa dipilih sebagai tujuan rekap. */
-  RecapGroups(): Promise<{ groups: RecapGroup[]; warnings: string[] }>;
-  /** Teks rekap saat ini; tidak mengirim apa pun. */
-  RecapPreview(): Promise<{ text: string }>;
   /** Nomor yang tampil di halaman Chat: webhook sistem ini terpasang. */
   InboxAccounts(): Promise<Account[]>;
   /** session "" = semua nomor Chat. */

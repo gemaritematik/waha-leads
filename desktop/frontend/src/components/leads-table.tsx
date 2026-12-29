@@ -1,6 +1,7 @@
-import type { Lead } from "@/lib/api";
+import type { Handler, Lead } from "@/lib/api";
 import { cn, daysOverdue, formatDate, formatPhone, relativeTime } from "@/lib/utils";
 import { LabelPill } from "@/lib/labels";
+import { HandlerBadge } from "./handler";
 import { StatusDot } from "./status";
 
 function WACheckCell({ lead }: { lead: Lead }) {
@@ -28,6 +29,7 @@ export function LeadsTable({
   onSelect,
   empty,
   numberLabel,
+  handlerOf,
   picked,
   onPick,
   onPickAll,
@@ -38,6 +40,8 @@ export function LeadsTable({
   empty: string;
   /** Label nomor WA pemegang leads (nomor HP / nama sesi). */
   numberLabel: (l: Lead) => string;
+  /** Siapa yang memegang percakapannya; undefined = belum dimuat. */
+  handlerOf?: (l: Lead) => Handler | undefined;
   /** Kalau diisi, tabel menampilkan kolom centang untuk tindakan massal. */
   picked?: Set<number>;
   onPick?: (id: number) => void;
@@ -49,10 +53,11 @@ export function LeadsTable({
   const pick = picked !== undefined && onPick !== undefined;
   const allPicked = pick && leads.length > 0 && leads.every((l) => picked.has(l.id));
   return (
-    <table className={cn("w-full table-fixed border-collapse text-left", pick ? "min-w-[1356px]" : "min-w-[1320px]")}>
+    <table className={cn("w-full table-fixed border-collapse text-left", pick ? "min-w-[1506px]" : handlerOf ? "min-w-[1470px]" : "min-w-[1320px]")}>
       <colgroup>
         {pick && <col className="w-[36px]" />}
         <col className="min-w-[200px]" />
+        {handlerOf && <col className="w-[150px]" />}
         <col className="w-[110px]" />
         <col className="w-[150px]" />
         <col className="w-[110px]" />
@@ -79,6 +84,7 @@ export function LeadsTable({
             </th>
           )}
           <th className="px-4 py-1.5 font-medium">Nama</th>
+          {handlerOf && <th className="px-2 py-1.5 font-medium">Dipegang</th>}
           <th className="px-2 py-1.5 font-medium">Label</th>
           <th className="px-2 py-1.5 font-medium">Nomor</th>
           <th className="px-2 py-1.5 font-medium">Status WA</th>
@@ -112,6 +118,11 @@ export function LeadsTable({
             <td className="truncate px-4 py-[7px]">
               <span className="font-medium">{l.name || <span className="text-ink-3">Tanpa nama</span>}</span>
             </td>
+            {handlerOf && (
+              <td className="truncate px-2 py-[7px]">
+                {l.wa_session ? <HandlerBadge handler={handlerOf(l)} /> : <span className="text-ink-3">–</span>}
+              </td>
+            )}
             <td className="px-2 py-[7px]">
               <LabelPill label={l.category} />
             </td>

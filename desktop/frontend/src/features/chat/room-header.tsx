@@ -1,9 +1,9 @@
 import { Check, Link2, PanelRightClose, PanelRightOpen, RefreshCw, Trash2 } from "lucide-react";
+import { HandlerSwitch } from "@/components/handler";
 import { Button } from "@/components/ui/button";
 import { accountLabel } from "@/lib/accounts";
 import type { Account, InboxChat, Lead } from "@/lib/api";
 import { cn, formatPhone } from "@/lib/utils";
-import { AutoReplyToggle } from "./auto-reply-toggle";
 import { Avatar } from "./avatar";
 import { displayName, isGroup } from "./identity";
 
@@ -43,7 +43,7 @@ export function RoomHeader({
           {!isGroup(chat) && !chat.lead_id && !lead && " · bukan leads"}
         </div>
       </div>
-      {leadId && !isGroup(chat) && <AutoReplyToggle key={`${chat.server}/${chat.session}/${leadId}`} server={chat.server} session={chat.session} leadId={leadId} />}
+      {leadId && !isGroup(chat) && <HandlerSwitch key={`${chat.server}/${chat.session}/${leadId}`} target={{ server: chat.server, session: chat.session, lead_id: leadId }} />}
       {leadId && (
         <Button
           variant="ghost"
