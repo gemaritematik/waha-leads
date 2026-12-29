@@ -22,8 +22,10 @@ const onlyOnRequest = " Hanya kalau pemilik memintanya langsung di percakapan in
 
 // registerSessions: tambah, login, nyalakan, restart, dan hapus nomor WhatsApp.
 // qrTool adalah nama tool QR: get_qr di server admin (nama lama), get_session_qr di ChatGPT.
-func registerSessions(s *server.MCPServer, a *app.App, qrTool string) {
-	qrResult := func(ctx context.Context, c *waha.Client, session, intro string) (*mcp.CallToolResult, error) {
+// widget: hasil tool QR juga ditampilkan sebagai widget (lihat qrwidget.go).
+func registerSessions(s *server.MCPServer, a *app.App, qrTool string, widget bool) {
+	// Selain hasil tool, mengembalikan status sesi dan QR-nya (nil = tidak ada).
+	qrResult := func(ctx context.Context, c *waha.Client, session, intro string) (*mcp.CallToolResult, string, *waha.QR) {
 		link := ""
 		if l := a.AccountsLink(); l != "" {
 			link = " Kalau gambar QR tidak tampil di sini, berikan link ini ke pemilik: " + l + " (klik Scan QR di baris sesi " + session + ")."
@@ -31,16 +33,16 @@ func registerSessions(s *server.MCPServer, a *app.App, qrTool string) {
 		qr, err := c.QR(ctx, session)
 		if err == nil {
 			return mcp.NewToolResultImage(intro+"Scan QR ini dari WhatsApp di HP: Perangkat tertaut > Tautkan perangkat. QR cepat kedaluwarsa; panggil "+
-				qrTool+" lagi untuk QR baru."+link, qr.Data, qr.Mimetype), nil
+				qrTool+" lagi untuk QR baru."+link, qr.Data, qr.Mimetype), "SCAN_QR_CODE", qr
 		}
 		// QR ditolak WAHA: jalan keluarnya tergantung status sesi.
 		info, serr := c.GetSession(ctx, session)
 		if serr != nil {
 			serr = fmt.Errorf("QR gagal diambil (%v) dan sesi %s tidak bisa dibaca: %w", err, session, serr)
 			if intro != "" { // sesinya sudah dibuat; jangan sampai dikira gagal lalu dibuat ulang
-				return mcp.NewToolResultText(intro + serr.Error() + ". Coba " + qrTool + " beberapa detik lagi."), nil
+				return mcp.NewToolResultText(intro + serr.Error() + ". Coba " + qrTool + " beberapa detik lagi."), "", nil
 			}
-			return errResult(serr)
+			return mcp.NewToolResultError(serr.Error()), "", nil
 		}
 		var msg string
 		switch info.Status {
@@ -53,9 +55,9 @@ func registerSessions(s *server.MCPServer, a *app.App, qrTool string) {
 		case "FAILED":
 			msg = "Sesi gagal, biasanya karena QR tidak di-scan sampai kedaluwarsa. Panggil restart_session, lalu " + qrTool + "."
 		default:
-			return errResult(fmt.Errorf("%sQR gagal diambil, status sesi %q: %w", intro, info.Status, err))
+			return mcp.NewToolResultError(fmt.Sprintf("%sQR gagal diambil, status sesi %q: %v", intro, info.Status, err)), info.Status, nil
 		}
-		return mcp.NewToolResultText(intro + msg), nil
+		return mcp.NewToolResultText(intro + msg), info.Status, nil
 	}
 
 	s.AddTool(mcp.NewTool("create_session",
@@ -85,19 +87,31 @@ func registerSessions(s *server.MCPServer, a *app.App, qrTool string) {
 		case <-time.After(3 * time.Second):
 		case <-ctx.Done():
 		}
-		return qrResult(ctx, c, name, intro)
+		res, _, _ := qrResult(ctx, c, name, intro)
+		return res, nil
 	})
 
-	s.AddTool(mcp.NewTool(qrTool,
+	qr := mcp.NewTool(qrTool,
 		mcp.WithDescription("Tampilkan QR login untuk sesi yang berstatus SCAN_QR_CODE."),
 		optServer, optSession("Nama sesi."),
 		mcp.WithReadOnlyHintAnnotation(true),
-	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		_, session, c, err := target(a, req)
+	)
+	if widget {
+		qr.Description += " QR tampil sebagai widget yang memperbarui QR dan status sendiri, jadi cukup dipanggil sekali; setelah create_session, " +
+			"panggil ini supaya QR-nya terlihat oleh pemilik."
+		qr.Meta = mcp.NewMetaFromMap(map[string]any{"ui": map[string]any{"resourceUri": qrWidgetURI}})
+		registerQRWidget(s, a)
+	}
+	s.AddTool(qr, func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		srv, session, c, err := target(a, req)
 		if err != nil {
 			return errResult(err)
 		}
-		return qrResult(ctx, c, session, "")
+		res, status, code := qrResult(ctx, c, session, "")
+		if widget && status != "" {
+			res = forWidget(res, srv, session, status, code)
+		}
+		return res, nil
 	})
 
 	// Setelah start/restart, sesi yang login-nya hilang minta QR lagi.

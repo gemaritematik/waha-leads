@@ -572,8 +572,8 @@ func TestToolCount(t *testing.T) {
 	if d, a := count(false), count(true); d != 20 || a != 27 {
 		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 20 dan 27", d, a)
 	}
-	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 25 {
-		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 25", n)
+	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 26 {
+		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 26", n)
 	}
 }
 
