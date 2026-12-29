@@ -319,7 +319,7 @@ function mockRoom(session: string, chat: string): InboxMessage[] {
     if (st) {
       list = [
         { id: `s1-${chat}`, from_me: !st.me, ts: now - (st.ago + 2) * H, has_media: false, body: "Siang, ini dengan siapa ya?" },
-        { id: `s2-${chat}`, from_me: false, ts: now - (st.ago + 1) * H, has_media: true, body: "" },
+        { id: `s2-${chat}`, from_me: false, ts: now - (st.ago + 1) * H, has_media: true, media_type: "image/svg+xml", body: "" },
         { id: `s3-${chat}`, from_me: st.me, ts: now - st.ago * H, has_media: false, body: st.body },
       ];
     }
@@ -764,6 +764,12 @@ export const mockApi: Api = {
   DeleteChat: (_server, session, chat) => {
     deletedChats.add(session + "/" + chat);
     return wait(undefined);
+  },
+  InboxMedia: async (_server, _session, _chat, id) => {
+    await wait(null, 200);
+    if (id === "g5") throw "media tidak bisa diambil dari WhatsApp, mungkin sudah kedaluwarsa; coba buka di HP";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#c9ded7"/><text x="160" y="106" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#0f5c4c">Gambar contoh</text></svg>`;
+    return { url: "data:image/svg+xml," + encodeURIComponent(svg), type: "image/svg+xml" };
   },
   InboxMessages: (_server, session, chat) => {
     const group = groups.find((g) => g.session === session && g.chat_id === chat);

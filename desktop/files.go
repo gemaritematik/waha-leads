@@ -42,9 +42,12 @@ func (a *App) raw(method, path, contentType string, body io.Reader) ([]byte, str
 		return nil, "", fmt.Errorf("server tidak bisa dihubungi: %w", err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxDownload))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxDownload+1))
 	if err != nil {
 		return nil, "", err
+	}
+	if len(raw) > maxDownload {
+		return nil, "", errors.New("file terlalu besar untuk dibuka di aplikasi ini; buka di HP atau dashboard web")
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		return nil, "", errors.New(ErrSessionExpired)
@@ -129,6 +132,16 @@ func (a *App) CancelMessage(code string) error {
 type FileData struct {
 	Mimetype string `json:"mimetype"`
 	Data     []byte `json:"data"` // base64 di JSON
+}
+
+// MediaData mengambil isi media satu pesan di halaman Chat.
+func (a *App) MediaData(server, session, chat, id string) (*FileData, error) {
+	q := url.Values{"server": {server}, "session": {session}, "chat": {chat}, "id": {id}}
+	raw, ct, err := a.raw(http.MethodGet, "/api/inbox/media?"+q.Encode(), "", nil)
+	if err != nil {
+		return nil, err
+	}
+	return &FileData{Mimetype: ct, Data: raw}, nil
 }
 
 // FileData mengambil isi file terkirim, untuk ditampilkan di layar.

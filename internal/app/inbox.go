@@ -51,6 +51,11 @@ type InboxMessage struct {
 	Body     string `json:"body"`
 	TS       int64  `json:"ts"`
 	HasMedia bool   `json:"has_media"`
+	// Jenis dan nama medianya, kalau WAHA memberitahunya. Isinya lewat InboxMedia.
+	MediaType string `json:"media_type,omitempty"`
+	MediaName string `json:"media_name,omitempty"`
+	// ChatID: chat asal pesan, hanya kalau berbeda dari chat yang dibuka.
+	ChatID string `json:"chat_id,omitempty"`
 	// File: lampiran yang kita kirim lewat sistem ini (bisa dibuka lagi).
 	File *store.Attachment `json:"file,omitempty"`
 	// Pengirim, hanya untuk pesan masuk di grup. Nama dan nomor bisa kosong
@@ -354,7 +359,7 @@ func (a *App) InboxMessages(ctx context.Context, server, session, chat string, l
 		if deleted > 0 && m.Timestamp <= deleted {
 			continue
 		}
-		out = append(out, InboxMessage{ID: m.ID, FromMe: m.FromMe, Body: m.Body, TS: m.Timestamp, HasMedia: m.HasMedia})
+		out = append(out, InboxMessage{ID: m.ID, FromMe: m.FromMe, Body: m.Body, TS: m.Timestamp, HasMedia: m.HasMedia, MediaType: m.MediaType(), MediaName: m.MediaName()})
 	}
 	var keys []string
 	for _, m := range out {
@@ -424,7 +429,7 @@ func (a *App) mergeRecorded(ctx context.Context, msgs []InboxMessage, leadID int
 			continue
 		}
 		msgs = append(msgs, InboxMessage{ID: m.Key, FromMe: m.FromMe, Body: m.Body, TS: m.TS,
-			HasMedia: m.File != nil || m.Body == "", File: m.File})
+			HasMedia: m.File != nil || m.Body == "", File: m.File, ChatID: m.ChatID})
 	}
 	sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].TS < msgs[j].TS })
 	if len(msgs) > limit {
