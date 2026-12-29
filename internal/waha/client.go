@@ -285,10 +285,21 @@ func (c *Client) messages(ctx context.Context, session, chatID string, limit int
 
 // POST /api/sendText
 func (c *Client) SendText(ctx context.Context, session, chatID, text string) (*Message, error) {
-	var out Message
-	err := c.do(ctx, http.MethodPost, "/api/sendText", nil,
-		map[string]any{"session": session, "chatId": chatID, "text": text}, &out)
-	return &out, err
+	var raw json.RawMessage
+	if err := c.do(ctx, http.MethodPost, "/api/sendText", nil,
+		map[string]any{"session": session, "chatId": chatID, "text": text}, &raw); err != nil {
+		return &Message{}, err
+	}
+	m := parseSent(raw, chatID)
+	if m.ID == "" {
+		// Tanpa ID sama sekali masih berarti diterima; ID yang bentuknya tidak
+		// dikenal berarti hasilnya tidak pasti (lihat MaybeSent).
+		if err := json.Unmarshal(raw, &Message{}); len(raw) > 0 && err != nil {
+			return &Message{}, fmt.Errorf("respons WAHA tidak terbaca: %w", err)
+		}
+	}
+	m.Body, m.HasMedia = text, false
+	return &m, nil
 }
 
 type NumberExists struct {

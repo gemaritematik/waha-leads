@@ -65,3 +65,50 @@ func TestMigrasiAsalPesan(t *testing.T) {
 		s.Close()
 	}
 }
+
+// Kiriman yang dulu tercatat dua kali dirapikan saat database dibuka.
+func TestRapikanPesanDobel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dobel.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM settings`); err != nil { // seperti database sebelum versi ini
+		t.Fatal(err)
+	}
+	add := func(key, body, source string, ts int64) {
+		t.Helper()
+		if _, err := s.db.Exec(`INSERT INTO messages (id, server, session, chat_id, from_me, body, ts, msg_key, message_source) VALUES (?, 's', 'n', '6281@c.us', 1, ?, ?, ?, ?)`, "s|n|"+key, body, ts, key, source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("lokal-1", "halo", SourceAIReply, 1000)
+	add("ASLI1", "halo", SourceUnknown, 1002)
+	add("lokal-2", "halo", SourceAIReply, 1005) // hanya satu pasangan: yang ini tetap
+	add("lokal-3", "tanpa pasangan", SourceManualCS, 1000)
+	add("lokal-4", "beda hari", SourceManualCS, 1000)
+	add("ASLI4", "beda hari", SourceUnknown, 90000)
+	s.Close()
+	for range 2 { // dibuka lagi tidak mengubah apa pun
+		if s, err = Open(path); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := s.db.Query(`SELECT msg_key, message_source FROM messages ORDER BY msg_key`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for rows.Next() {
+			var k, src string
+			if err := rows.Scan(&k, &src); err != nil {
+				t.Fatal(err)
+			}
+			got[k] = src
+		}
+		rows.Close()
+		if len(got) != 5 || got["ASLI1"] != SourceAIReply || got["lokal-1"] != "" || got["lokal-2"] == "" || got["lokal-3"] == "" || got["lokal-4"] == "" {
+			t.Fatalf("%v", got)
+		}
+		s.Close()
+	}
+}

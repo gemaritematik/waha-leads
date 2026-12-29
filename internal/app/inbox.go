@@ -436,8 +436,27 @@ func (a *App) mergeRecorded(ctx context.Context, msgs []InboxMessage, leadID int
 	for _, m := range msgs {
 		have[waha.MessageKey(m.ID)] = true
 	}
+	// Kiriman yang ID WAHA-nya dulu tidak terbaca: pasangannya di riwayat WAHA
+	// dicari dari isinya, satu untuk satu.
+	own := map[string]bool{}
+	for _, m := range recorded {
+		own[m.Key] = true
+	}
+	twin := func(r store.Message) bool {
+		for _, m := range msgs {
+			key := waha.MessageKey(m.ID)
+			if m.FromMe && !own[key] && r.Body != "" && strings.TrimSpace(m.Body) == strings.TrimSpace(r.Body) && max(m.TS-r.TS, r.TS-m.TS) <= store.LocalWindow {
+				own[key] = true
+				return true
+			}
+		}
+		return false
+	}
 	for _, m := range recorded {
 		if m.Server != acc.Server || m.Session != acc.Session || have[m.Key] {
+			continue
+		}
+		if m.FromMe && strings.HasPrefix(m.Key, store.LocalID) && twin(m) {
 			continue
 		}
 		msgs = append(msgs, InboxMessage{ID: m.Key, FromMe: m.FromMe, Body: m.Body, TS: m.TS,

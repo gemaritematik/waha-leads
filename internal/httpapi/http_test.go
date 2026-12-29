@@ -38,6 +38,8 @@ type fakeWAHA struct {
 	// Kiriman file (sendImage/sendFile); failMedia membuat WAHA menolak.
 	media     []map[string]any
 	failMedia bool
+	// noweb: sendText dijawab seperti NOWEB asli ("key", bukan "id"), dan pesannya masuk riwayat.
+	noweb bool
 	// Sesi yang dilaporkan mati, dan sesi yang pengirimannya ditolak WAHA.
 	down    map[string]bool
 	refused map[string]bool
@@ -182,9 +184,21 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		}
 		f.sent = append(f.sent, body)
 		drop, id := f.dropReply, fmt.Sprintf("sent-%d", len(f.sent))
+		noweb := f.noweb
+		if noweb {
+			if f.history == nil {
+				f.history = map[string][]map[string]any{}
+			}
+			f.history[chat] = append([]map[string]any{{"id": "true_" + chat + "_" + id, "timestamp": time.Now().Unix(), "to": chat, "fromMe": true, "body": body["text"]}}, f.history[chat]...)
+		}
 		f.mu.Unlock()
 		if drop {
 			panic(http.ErrAbortHandler)
+		}
+		if noweb {
+			json.NewEncoder(w).Encode(map[string]any{"key": map[string]any{"id": id, "fromMe": true, "remoteJid": strings.Replace(chat, "@c.us", "@s.whatsapp.net", 1)},
+				"message": map[string]any{"extendedTextMessage": map[string]any{"text": body["text"]}}, "messageTimestamp": fmt.Sprint(time.Now().Unix())})
+			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"id": id, "fromMe": true})
 	})
