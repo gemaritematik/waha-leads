@@ -687,6 +687,121 @@ export interface FollowUpStatus {
   error?: string;
 }
 
+export type ReplyAudience = "leads" | "semua";
+
+/** Auto balas: pengaturan umum. */
+export interface ReplyConfig {
+  enabled: boolean;
+  human_pause_minutes: number;
+  max_per_hour: number;
+  max_per_day: number;
+  ai_per_day: number;
+}
+
+export interface ReplyNumber {
+  server: string;
+  session: string;
+  phone: string;
+  enabled: boolean;
+  /** true = kirim tanpa ditinjau. */
+  auto: boolean;
+  persona_id: number;
+  persona: string;
+  audience: ReplyAudience;
+  delay_seconds: number;
+  max_wait_seconds: number;
+  start_hour: number;
+  end_hour: number;
+  active: boolean;
+  problem?: string;
+  sent_today: number;
+}
+
+/** Yang tidak diisi tidak diubah. */
+export type ReplyChange = Partial<ReplyConfig> & {
+  number?: Pick<ReplyNumber, "server" | "session"> & Partial<ReplyNumber>;
+};
+
+export interface AutoReply {
+  id: number;
+  server: string;
+  session: string;
+  phone: string;
+  lead_id?: number;
+  name: string;
+  /** Jumlah pesan pelanggan yang dijawab sekaligus. */
+  messages: number;
+  incoming: string;
+  body: string;
+  status: "waiting" | "writing" | "ready" | "review" | "approved" | "sending" | "sent" | "handover" | "discarded" | "uncertain";
+  reason?: string;
+  manual: boolean;
+  handled: boolean;
+  persona: string;
+  model: string;
+  tokens_in: number;
+  tokens_out: number;
+  /** null = harga token belum diisi. */
+  cost_usd: number | null;
+  latency_ms: number;
+  error?: string;
+  last_ts: number;
+  sent_at?: number;
+  created_at: number;
+}
+
+export interface ReplyPause {
+  server: string;
+  session: string;
+  /** Kosong = seluruh nomor. */
+  contact: string;
+  lead_id?: number;
+  name?: string;
+  /** -1 = sampai dilanjutkan. */
+  until: number;
+  reason: string;
+}
+
+export interface ReplyStatus {
+  config: ReplyConfig;
+  numbers: ReplyNumber[];
+  open: AutoReply[];
+  needs_human: AutoReply[];
+  paused: ReplyPause[];
+  ai_today: number;
+}
+
+/** lead_id dan phone kosong = seluruh nomor. */
+export interface ReplyPauseInput {
+  server: string;
+  session: string;
+  lead_id?: number;
+  phone?: string;
+  /** 0 = sampai dilanjutkan. */
+  minutes?: number;
+  resume?: boolean;
+}
+
+export interface ReplyTest {
+  result: "kirim" | "draft" | "serahkan_ke_cs" | "tidak_dibalas";
+  reply: string;
+  reason?: string;
+  error?: string;
+  persona: string;
+  blockers: string[];
+  tokens_in: number;
+  tokens_out: number;
+  latency_ms: number;
+}
+
+export interface ChatReplyState {
+  /** Nomor ini memakai auto balas dan kontaknya termasuk yang dibalas. */
+  available: boolean;
+  paused: boolean;
+  until: number;
+  reason?: string;
+}
+
 export interface Api {
   GetSettings(): Promise<Settings>;
   Login(baseUrl: string, username: string, password: string): Promise<{ expiresAt: string }>;
@@ -761,6 +876,19 @@ export interface Api {
   /** body "" = kirim isi apa adanya. */
   ApproveFollowUp(id: number, body: string): Promise<void>;
   DiscardFollowUp(id: number): Promise<void>;
+  AutoReplyStatus(): Promise<ReplyStatus>;
+  /** Mengaktifkan pengiriman otomatis tanpa confirm = error berawalan CONFIRM_AUTO, satu akibat per baris. */
+  SetAutoReply(change: ReplyChange, confirm: boolean): Promise<ReplyStatus>;
+  PauseAutoReply(input: ReplyPauseInput): Promise<void>;
+  /** body "" = kirim isi apa adanya. */
+  ApproveReply(id: number, body: string): Promise<void>;
+  /** Buang draft, atau tandai yang perlu dijawab CS sudah selesai. */
+  DiscardReply(id: number): Promise<void>;
+  /** before 0 = terbaru; selain itu id terakhir dari halaman sebelumnya. */
+  AutoReplyHistory(before: number): Promise<{ entries: AutoReply[] }>;
+  /** Simulasi; tidak mengirim dan tidak menyimpan. */
+  TestAutoReply(input: { message: string; server: string; session: string; persona_id: number }): Promise<ReplyTest>;
+  ChatReplyState(server: string, session: string, leadId: number): Promise<ChatReplyState>;
   ApplyDrafts(input: DraftInput): Promise<{ updated: number }>;
   /** Calon leads yang cocok dengan filter, untuk ditinjau sebelum diisi pesan. */
   Candidates(filter: CandidateFilter): Promise<Lead[]>;
@@ -844,6 +972,7 @@ function desktopApi(app: Api): Api {
 
 export const SESSION_EXPIRED = "SESSION_EXPIRED";
 export const UNREACHABLE = "UNREACHABLE:";
+export const CONFIRM_AUTO = "CONFIRM_AUTO:";
 
 /** Wails mengirim error Go sebagai string. */
 export function errorText(e: unknown): string {

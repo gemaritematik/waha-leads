@@ -64,6 +64,7 @@ Satu proses melayani satu perusahaan. Satu objek `app.App` memegang satu `store.
 | Tahap | Isi | Kebutuhan | Status |
 | --- | --- | --- | --- |
 | 1. Memahami | Intent, skor beralasan, memory, daftar handover, catatan token/biaya/latency/error, audit log, opt-out lebih luas | 1, 2, 5, 9, 11 (audit), 12 | Selesai di kode |
+| Auto balas | Balasan AI real-time untuk pesan masuk, persona per nomor, mode draft/otomatis, ambil alih CS (lihat bagian 5) | 9, 10, 12 | Selesai di kode |
 | 2. Menulis lebih tepat | Knowledge base + RAG, persona per intent dan tahap, simulasi dan evaluasi, balasan otomatis tidak menghentikan follow up | 3, 4, 6 | Belum |
 | 3. Mengukur | Transaksi dengan nilai, conversion rate, A/B testing template dan persona | 7, 8 | Belum |
 | 4. Banyak perusahaan | Tenant, pengguna, role, persetujuan komunikasi, batas frekuensi per kontak | 11, 12 | Belum |
@@ -110,3 +111,30 @@ Jumlah poin dari alasan di bawah, dibatasi 0 sampai 100. `deal` selalu 100. Opt-
 | Tiap follow up yang belum dibalas | -5 |
 
 Poin intent dikalikan tingkat keyakinan AI.
+
+## 5. Auto balas: rincian
+
+Webhook hanya mencatat pekerjaan ke `auto_replies`; AI dan pengiriman dikerjakan `RunAutoReply` (3 pekerja, tiap detik).
+
+```
+waiting -> writing -> ready -> sending -> sent
+                   -> review -> approved -> sending
+           (AI gagal / tidak tahu)       -> handover
+           (CS membalas, STOP, bot)      -> discarded
+                        (hasil kirim)    -> uncertain
+```
+
+| Tabel | Isi |
+| --- | --- |
+| `auto_reply_numbers` | Pengaturan per nomor |
+| `auto_replies` | Satu baris per rombongan pesan: isi, hasil, alasan, token, biaya, latency, error |
+| `auto_reply_seen` | ID pesan yang sudah masuk rombongan, supaya webhook berulang tidak dijawab dua kali |
+| `auto_reply_pauses` | Jeda per kontak atau per nomor |
+
+Keputusan:
+
+- **Satu aturan penghalang.** `replyBlock` di `internal/store/autoreply.go` dipakai saat pesan masuk, sebelum bertanya ke AI, dan di perintah SQL yang mengambil giliran kirim (`ClaimSend`).
+- **Gema kiriman sendiri.** Webhook WAHA bisa datang sebelum jawaban `sendText`. Isi balasan dan waktu kirimnya disimpan sebelum mengirim, jadi gemanya dikenali dari isinya, bukan hanya dari ID.
+- **Pesan baru membatalkan hasil lama.** `rev` naik tiap rombongannya berubah; hasil AI untuk `rev` lama dibuang.
+- **Pertanyaan tidak hilang.** Kalau dimatikan atau dijeda di tengah jalan, yang belum terkirim masuk daftar CS.
+- **@lid.** Kontak yang nomornya masih tersembunyi ditanyakan ulang ke WAHA selama 2 menit. Selama belum diketahui, tidak ada yang dikirim ke AI atau dibalas, karena STOP dan status leads dicek per nomor.
