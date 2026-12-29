@@ -73,7 +73,7 @@ def main() -> int:
             row(page, "Rumah Belajar Nusa").click()
             expect(page.locator("aside").get_by_text("Rumah Belajar Nusa")).to_be_visible()
             page.select_option("#status", "deal")
-            expect(row(page, "Rumah Belajar Nusa").locator("td").nth(7)).to_have_text("Closing")
+            expect(row(page, "Rumah Belajar Nusa").locator("td").nth(8)).to_have_text("Closing")
             expect(tab(page, "Belum dichat")).to_have_text(re.compile(rf"{belum - 1}$"))
             expect(tab(page, "Closing")).to_have_text(re.compile(rf"{closing + 1}$"))
 
@@ -103,7 +103,7 @@ def main() -> int:
             tomorrow = datetime.now(WIB) + timedelta(days=1)
             page.get_by_role("button", name="Besok").click()
             expect(page.locator("#fu")).to_have_value(tomorrow.strftime("%Y-%m-%d"))
-            cell = row(page, "Rumah Belajar Nusa").locator("td").nth(8)
+            cell = row(page, "Rumah Belajar Nusa").locator("td").nth(9)
             expect(cell).to_contain_text(str(tomorrow.day))
             page.get_by_role("button", name="Hapus jadwal").click()
             expect(page.locator("#fu")).to_have_value("")
@@ -133,7 +133,7 @@ def main() -> int:
             rows = page.locator("tbody tr")
             expect(rows).to_have_count(n)
             for i in range(n):
-                expect(rows.nth(i).locator("td").nth(7)).to_have_text("Minat")
+                expect(rows.nth(i).locator("td").nth(8)).to_have_text("Minat")
             tab(page, "Semua").click()
             expect(rows).to_have_count(tab_count(page, "Semua"))
 
@@ -409,14 +409,33 @@ def main() -> int:
             page.locator("aside nav").get_by_text("Chat", exact=True).click()
             page.get_by_role("tab", name=re.compile("^Leads")).click()
             page.locator("[data-chat]").first.click()
-            page.get_by_role("button", name="Jeda auto balas").click()
-            page.get_by_role("button", name="Lanjutkan auto balas").click()
-            expect(page.get_by_role("button", name="Jeda auto balas")).to_be_visible()
+            room = page.get_by_role("radiogroup", name="Dipegang")
+            expect(room.get_by_role("radio", name="AI")).to_be_checked()
+            expect(page.locator("[data-chat]").first).to_contain_text("AI")
+            room.get_by_role("radio", name="CS").click()
+            expect(room.get_by_role("radio", name="CS")).to_be_checked()
+            expect(page.locator("[data-chat]").first).to_contain_text("CS")
+            room.get_by_role("radio", name="AI").click()
+            expect(room.get_by_role("radio", name="AI")).to_be_checked()
+            # Leads: kolom, tindakan massal, dan panel memakai keadaan yang sama.
+            page.locator("aside nav").get_by_text("Leads", exact=True).click()
+            held = page.locator("tbody tr").filter(has=page.get_by_text("AI", exact=True)).first
+            r = row(page, held.locator("td").nth(1).inner_text().strip())
+            expect(r).to_have_count(1)
+            r.get_by_role("checkbox").check()
+            page.get_by_role("button", name="Pegang CS").click()
+            expect(page.get_by_text("1 percakapan dipegang CS")).to_be_visible()
+            expect(r.locator("td").nth(2)).to_have_text("CS")
+            r.click()
+            panel = page.get_by_role("radiogroup", name="Dipegang")
+            expect(panel.get_by_role("radio", name="CS")).to_be_checked()
+            panel.get_by_role("radio", name="AI").click()
+            expect(r.locator("td").nth(2)).to_have_text("AI")
             page.locator("aside nav").get_by_text("Auto balas", exact=True).click()
             page.get_by_role("button", name="Matikan semua").click()
             expect(page.locator("header").get_by_role("button", name="Nyalakan")).to_be_visible()
 
-        check("chat: jeda dan lanjutkan auto balas", chat_reply_toggle)
+        check("chat dan leads: siapa yang memegang, serahkan ke AI atau CS", chat_reply_toggle)
 
         # ---- Intelijen leads, biaya AI, audit ----
         def insights():

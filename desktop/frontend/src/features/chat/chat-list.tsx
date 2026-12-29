@@ -2,14 +2,17 @@
 
 import { RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useHandlers } from "@/components/handler";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
 import { accountLabel } from "@/lib/accounts";
-import type { Account, InboxChat } from "@/lib/api";
+import type { Account, HandlerRef, InboxChat } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { StoreNotice } from "./store-notice";
 import { ChatListItem } from "./chat-list-item";
 import { accKey, chatKey, displayName } from "./identity";
+
+const handlerRef = (c: InboxChat): HandlerRef => ({ server: c.server, session: c.session, lead_id: c.lead_id ?? 0 });
 
 export type Tab = "all" | "unreplied" | "leads" | "others" | "groups";
 const TABS: { id: Tab; label: string }[] = [
@@ -75,6 +78,8 @@ export function ChatList({
       );
     });
   }, [list, q, tab]);
+
+  const handlerOf = useHandlers(useMemo(() => chats.filter((c) => c.lead_id).map(handlerRef), [chats]));
 
   const counts = useMemo(
     () => ({
@@ -177,6 +182,7 @@ export function ChatList({
             active={chatKey(c) === activeKey}
             showNumber={multi}
             accounts={accounts}
+            handler={c.lead_id ? handlerOf(handlerRef(c)) : undefined}
             onClick={() => onOpen(c)}
           />
         ))}

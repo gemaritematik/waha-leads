@@ -51,3 +51,14 @@ func (a *App) ChatReplyState(server, session string, leadID int64) (any, error) 
 	var out any
 	return out, a.call(http.MethodGet, "/api/autoreply/chat?"+q.Encode(), nil, &out)
 }
+
+// Handlers: siapa yang memegang tiap percakapan, AI atau CS.
+func (a *App) Handlers(items []map[string]any) (any, error) {
+	var out any
+	return out, a.call(http.MethodPost, "/api/handlers", map[string]any{"items": items}, &out)
+}
+
+func (a *App) AssignHandler(items []map[string]any, to string) (any, error) {
+	var out any
+	return out, a.call(http.MethodPost, "/api/handlers/assign", map[string]any{"items": items, "to": to}, &out)
+}

@@ -1,3 +1,4 @@
+import { HandlerSwitch } from "@/components/handler";
 import { LeadInsightView } from "@/components/lead-insight";
 import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -188,6 +189,12 @@ export function LeadPanel({
                 </datalist>
               </form>
             </div>
+            {l.wa_session && !inChat && (
+              <div className="col-span-2">
+                <Label>Percakapan dipegang</Label>
+                <HandlerSwitch key={`${l.wa_server}/${l.wa_session}/${l.id}`} info target={{ server: l.wa_server, session: l.wa_session, lead_id: l.id }} />
+              </div>
+            )}
             <div className="col-span-2">
               <Label htmlFor="wa">Dipegang nomor WA</Label>
               <NativeSelect

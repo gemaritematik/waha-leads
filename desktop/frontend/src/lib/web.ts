@@ -235,6 +235,8 @@ export const webApi: Api = {
   DiscardReply: (id) => request("POST", `/api/autoreply/drafts/${id}/discard`),
   AutoReplyHistory: (before) => request("GET", `/api/autoreply/history?before=${before}`),
   TestAutoReply: (input) => request("POST", "/api/autoreply/test", input),
+  Handlers: (items) => request("POST", "/api/handlers", { items }),
+  AssignHandler: (items, to) => request("POST", "/api/handlers/assign", { items, to }),
   ChatReplyState: (server, session, leadId) =>
     request("GET", `/api/autoreply/chat?server=${enc(server)}&session=${enc(session)}&lead_id=${leadId}`),
   ApplyDrafts: (input) => request("POST", "/api/leads/drafts", input),
