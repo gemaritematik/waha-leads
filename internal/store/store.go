@@ -187,6 +187,7 @@ func Open(path string) (*Store, error) {
 	}
 	if err := migrateAIPrice(db); err != nil {
 		return nil, fmt.Errorf("migrasi harga AI: %w", err)
+	}
 	if err := migrateFollowUps(db); err != nil {
 		return nil, fmt.Errorf("migrasi draft follow up: %w", err)
 	}
