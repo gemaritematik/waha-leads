@@ -163,3 +163,16 @@ func TestMigrasiStop(t *testing.T) {
 		t.Errorf("setelah migrasi: antrian %d", n)
 	}
 }
+
+func TestIsOptOut(t *testing.T) {
+	for body, want := range map[string]bool{
+		"STOP": true, "stop ya kak": true, "Tolong jangan chat saya lagi": true, "jangan hubungi nomor ini lagi": true, "ga usah wa lagi": true,
+		"berhenti kirim promo": true, "hapus nomor saya": true, "Unsubscribe": true, "tidak perlu menghubungi saya lagi": true,
+		"jangan lupa chat lagi ya": false, "jangan kirim sekarang, nanti saja": false, "nanti chat lagi ya kak": false,
+		"anak saya berhenti les": false, "hapus pesan tadi ya": false, "boleh kirim lagi brosurnya?": false, "bus stop dekat mana?": false,
+	} {
+		if IsOptOut(body) != want {
+			t.Errorf("%q harusnya %v", body, want)
+		}
+	}
+}

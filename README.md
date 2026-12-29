@@ -13,9 +13,9 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 
 | Endpoint | Token | Tools |
 | --- | --- | --- |
-| `/mcp` | `MCP_TOKEN` | 25 tools harian |
-| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 25 tools harian + 10 tools admin |
-| `/mcp/chatgpt` | Login OAuth dengan akun admin | 25 tools harian + 6 tools kelola nomor + 2 tools AI + 1 khusus widget |
+| `/mcp` | `MCP_TOKEN` | 28 tools harian |
+| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 28 tools harian + 14 tools admin |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 28 tools harian + 6 tools kelola nomor + 5 tools AI + 1 khusus widget |
 
 Harian:
 
@@ -36,6 +36,8 @@ Admin: `create_session` (buat nomor baru + QR), `get_qr`, `start_session`, `rest
 Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_numbers`, `list_files`, `upload_file`, `recap`, dan `recap_history` (dijelaskan di bawah).
 
 **AI di MCP.** Semua endpoint: `list_ai_providers`, `check_ai_health` (mengetes tiap penyedia dengan modelnya), `list_ai_models`, `list_personas`, dan `followup_status`. Hanya di ChatGPT dan admin: `select_ai` (pilih penyedia dan model; dites dulu, dan tidak berubah kalau gagal) dan `save_persona` (mengganti persona lama perlu `confirm=true`). API key hanya diisi dari dashboard.
+
+**Intelijen leads di MCP.** Semua endpoint: `list_hot_leads` (skor dan alasannya, intent, saran), `get_lead_insight`, dan `ai_usage`. Hanya di ChatGPT dan admin: `analyze_lead`, `save_lead_memory`, dan `resolve_handover`. Hanya di admin: `audit_log`.
 
 **Automation di MCP hanya-baca.** Lewat MCP hanya bisa melihat: `list_templates`, `render_template`, `autosend_status` (nomor pengirim, jeda, jam aktif, antrian, log), `stats` (ringkasan monitoring harian), dan `list_leads ada_pesan=true` (leads yang sudah dipasangi pesan). Mengubah template, memasang pesan ke leads, dan menyalakan/mematikan rotator hanya dari dashboard. `update_lead` tidak menerima `draft`, dan kolom `pesan`/`template` di `import_leads` lewat MCP diabaikan.
 
@@ -84,6 +86,16 @@ Di dashboard, halaman Chat: tombol lampiran, tarik-lepas, atau tempel. JPG, PNG,
 **Hapus chat dan leads.** Ikon tempat sampah di kepala ruang chat menghapus chat dari dashboard: riwayat tercatatnya dihapus dan chat muncul lagi hanya kalau ada pesan baru. Chat di WhatsApp tidak dihapus, karena engine NOWEB di WAHA tidak mendukungnya, jadi MCP `list_chats`/`read_chat` masih bisa membacanya. Leads dihapus dari panel leads, atau massal dengan mencentang tabel Leads; catatan dan riwayat chat tercatatnya ikut terhapus permanen. Kontak yang pernah membalas STOP tetap diingat: kalau nomornya diimpor lagi, ia tidak masuk antrian auto kirim. API: `DELETE /api/inbox/chats?server=&session=&chat=` dan `POST /api/leads/delete` `{"lead_ids"}`.
 
 **File siap kirim.** Menu *File siap kirim* menyimpan file yang sering dipakai (brosur, price list). Pilih dari Chat lewat tombol *File tersimpan*, atau lewat MCP: `list_files`, lalu `send_message` dengan `file_id` (`text` jadi caption), pratinjau dulu dan kirim dengan `confirm_code`. Lewat MCP juga bisa menambah file dengan `upload_file` (`label`, lalu `url` atau `data_base64`): server mengunduh dari link `https` publik, termasuk link Google Drive yang aksesnya "siapa saja yang memiliki link". Alamat internal ditolak. `upload_file` juga menerima `data_base64` (base64 polos atau data URI, misalnya keluaran perintah `base64 gambar.png`) sebagai pengganti `url`; file yang rusak atau terpotong ditolak. Base64 diketik ke dalam pemanggilan tool oleh klien MCP, jadi praktis untuk skrip atau otomasi dan file kecil; gambar yang hanya dilampirkan di chat Claude tidak otomatis menjadi base64. Menghapus file hanya dari dashboard.
+
+## Intelijen leads
+
+AI membaca maksud balasan leads, dan sistem menghitung skor 0-100 beserta alasannya. **Bawaannya mati**; nyalakan di menu *Intelijen leads*, atau analisis satu leads dari panelnya. Rancangan, daftar intent, poin skor, dan tahap berikutnya: [docs/ai-sales-engine.md](docs/ai-sales-engine.md).
+
+- Skor dihitung dengan aturan tetap; AI hanya membaca maksudnya. Jumlah poin alasan selalu sama dengan skornya.
+- Analisis tidak mengirim pesan dan tidak mengubah status leads. Satu-satunya tindakan otomatis: kontak yang jelas minta tidak dihubungi lagi dicatat STOP permanen. Kalau AI tidak yakin, leads itu masuk daftar **Perlu ditangani**.
+- Ingatan tentang kontak (ringkasan dan fakta) diperbarui tiap analisis, bisa diedit, dan dipakai saat menulis follow up.
+- Orang yang chat duluan tanpa pernah diimpor dilewati, karena bisa jadi chat pribadi.
+- Menu *Biaya AI & audit*: token, biaya, waktu, dan error tiap model, serta siapa mengubah apa. Biaya baru terhitung setelah harga token diisi di *Penyedia AI*. Catatan disimpan satu tahun; isi pesan dan API key tidak dicatat.
 
 ## Auto follow up dengan AI
 

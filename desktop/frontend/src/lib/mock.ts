@@ -1,7 +1,7 @@
 // Data contoh untuk mengerjakan tampilan di browser. Semua nama dan nomor fiktif.
 import {
   type QuickReply, SavedFile, STATUSES, queueable, renderTemplate } from "./api";
-import type { AIPreset, AIProvider, FollowUpConfig, FollowUpDraft, FollowUpStatus, Persona, Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, RecapConfig, ServerInfo, Status, Template } from "./api";
+import type { InsightConfig, InsightStatus, LeadInsight, AIPreset, AIProvider, FollowUpConfig, FollowUpDraft, FollowUpStatus, Persona, Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, RecapConfig, ServerInfo, Status, Template } from "./api";
 
 const now = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -102,12 +102,27 @@ const aiPresets: AIPreset[] = [
   { kind: "custom", label: "Custom", base_url: "" },
 ];
 let aiProviders: AIProvider[] = [
-  { id: 1, name: "Gemini kantor", kind: "gemini", kind_label: "Google Gemini", base_url: aiPresets[0].base_url, api_key_hint: "…a1b2", model: "model-contoh-a", main: true, status: "ok", latency_ms: 820, checked_at: now - 600 },
-  { id: 2, name: "OpenRouter cadangan", kind: "openrouter", kind_label: "OpenRouter", base_url: aiPresets[3].base_url, api_key_hint: "…c3d4", model: "model-contoh-b", main: false, status: "error", error: "saldo atau kuota penyedia habis (402)", latency_ms: 310, checked_at: now - 7200 },
+  { id: 1, name: "Gemini kantor", kind: "gemini", kind_label: "Google Gemini", base_url: aiPresets[0].base_url, api_key_hint: "…a1b2", model: "model-contoh-a", main: true, status: "ok", latency_ms: 820, checked_at: now - 600, price_in: 0.3, price_out: 2.5 },
+  { id: 2, name: "OpenRouter cadangan", kind: "openrouter", kind_label: "OpenRouter", base_url: aiPresets[3].base_url, api_key_hint: "…c3d4", model: "model-contoh-b", main: false, status: "error", error: "saldo atau kuota penyedia habis (402)", latency_ms: 310, checked_at: now - 7200, price_in: null, price_out: null },
 ];
 let personas: Persona[] = [
   { id: 1, name: "Konsultan ramah", instructions: "Kamu konsultan yang hangat dan sabar. Sapa dengan nama, lanjutkan topik terakhir, lalu ajukan satu pertanyaan ringan. Maksimal 3 kalimat.", facts: "Program: [isi nama program]\nBiaya: [isi biaya]" },
 ];
+let insightCfg: InsightConfig = { enabled: false, include_inbound: false, daily_limit: 200 };
+let insights: LeadInsight[] = [
+  {
+    lead_id: 1, name: "Ibu Rina", phone: "6281234567890", label: "Orang tua", status: "membalas", session: "nomor1", score: 78, opt_out: false, needs_human: true,
+    reasons: [{ label: "Pernah membalas", points: 10 }, { label: "Siap membeli (keyakinan AI 95%)", points: 38 }, { label: "Ditandai Minat", points: 15 }, { label: "Aktif mengobrol, 9 pesan", points: 15 }],
+    insight: { intent: "siap_beli", confidence: 0.95, evidence: "saya mau daftar untuk anak saya", stage: "siap_beli", summary: "Ibu Rina mencari bimbel untuk anak kelas 6 dan sudah setuju dengan jadwal Sabtu.", facts: [{ kind: "kebutuhan", text: "Anak kelas 6" }, { kind: "jadwal", text: "Bisa hari Sabtu pagi" }], next_action: "Kirim cara pendaftaran dan pembayaran", handover_reason: "Siap membeli.", source: "ai", model: "model-contoh-a", updated_at: now - 600 },
+    history: [{ msg_ts: now - 700, intent: "siap_beli", confidence: 0.95, evidence: "saya mau daftar untuk anak saya", source: "ai" }, { msg_ts: now - 90000, intent: "tanya_harga", confidence: 0.9, evidence: "berapa biayanya?", source: "ai" }],
+  },
+  {
+    lead_id: 2, name: "Dimas", phone: "6281234567891", label: "Siswa", status: "membalas", session: "nomor1", score: 41, opt_out: false, needs_human: false,
+    reasons: [{ label: "Pernah membalas", points: 10 }, { label: "Menanyakan harga (keyakinan AI 100%)", points: 25 }, { label: "Membalas dalam 7 hari terakhir", points: 6 }],
+    insight: { intent: "tanya_harga", confidence: 1, evidence: "sebulan berapa kak?", stage: "penjajakan", summary: "Dimas menanyakan biaya per bulan.", facts: [], next_action: "Jawab biaya, lalu tawarkan kelas percobaan", source: "ai", model: "model-contoh-a", updated_at: now - 90000 },
+  },
+];
+const insightStatus = (): InsightStatus => ({ config: { ...insightCfg }, leads: insights, total: insights.length, analyzed_today: 2 });
 let followCfg: FollowUpConfig = { enabled: false, auto: false, persona_id: 1, scope: "semua", include_inbound: false, days: [2, 4, 7], start_hour: 8, end_hour: 20, daily_limit: 100 };
 const mockDraft = (id: number, step: number, name: string, label: string, body: string, extra: Partial<FollowUpDraft> = {}): FollowUpDraft => ({
   id, lead_id: id, step, body, name, label, status: "review", provider: "Gemini kantor", model: "model-contoh-a", persona: "Konsultan ramah",
@@ -611,7 +626,7 @@ export const mockApi: Api = {
       id: old?.id ?? Math.max(0, ...aiProviders.map((p) => p.id)) + 1,
       name: i.name, kind: i.kind, kind_label: preset.label, base_url: i.base_url || preset.base_url, model: i.model,
       api_key_hint: i.api_key ? "…" + i.api_key.slice(-4) : (old?.api_key_hint ?? ""),
-      main: old?.main ?? !aiProviders.length, status: i.force ? "error" : "ok", error: i.force ? "model atau alamat tidak ditemukan (404)" : undefined, latency_ms: 640, checked_at: now,
+      main: old?.main ?? !aiProviders.length, status: i.force ? "error" : "ok", error: i.force ? "model atau alamat tidak ditemukan (404)" : undefined, latency_ms: 640, checked_at: now, price_in: i.price_in, price_out: i.price_out,
     };
     aiProviders = old ? aiProviders.map((p) => (p.id === old.id ? saved : p)) : [...aiProviders, saved];
     return saved;
@@ -644,6 +659,39 @@ export const mockApi: Api = {
     await wait(null);
   },
   TryPersona: () => wait({ text: "Halo Bu Rina, bagaimana hasil diskusinya dengan Bapak? Kalau ada yang ingin ditanyakan, saya bantu jelaskan ya.", warning: "" }, 400),
+  InsightStatus: () => wait(insightStatus()),
+  SetInsightConfig: async (cfg) => {
+    insightCfg = { ...cfg };
+    return wait(insightStatus(), 200);
+  },
+  LeadInsight: (id) => wait(insights.find((i) => i.lead_id === id) ?? insights[1]),
+  AnalyzeLead: (id) => wait(insights.find((i) => i.lead_id === id) ?? insights[1], 400),
+  SaveMemory: async (id, summary, facts) => {
+    insights = insights.map((i) => (i.lead_id === id && i.insight ? { ...i, insight: { ...i.insight, summary, facts } } : i));
+    await wait(null);
+  },
+  ResolveHandover: async (id) => {
+    insights = insights.map((i) => (i.lead_id === id ? { ...i, needs_human: false } : i));
+    await wait(null);
+  },
+  AIUsage: (days) =>
+    wait({
+      days,
+      rows: [
+        { purpose: "analisis", provider: "Gemini kantor", model: "model-contoh-a", calls: 120, errors: 2, tokens_in: 184000, tokens_out: 21000, cost_usd: 0.1077, unpriced: 0, latency_ms: 1400 },
+        { purpose: "draft", provider: "OpenRouter cadangan", model: "model-contoh-b", calls: 14, errors: 0, tokens_in: 21000, tokens_out: 1500, cost_usd: 0, unpriced: 14, latency_ms: 2100 },
+      ],
+    }),
+  AuditLog: (before) =>
+    wait({
+      entries: before
+        ? []
+        : [
+            { id: 3, ts: now - 60, actor: "dashboard", action: "PUT /api/followup", ok: true, detail: "200" },
+            { id: 2, ts: now - 900, actor: "chatgpt", action: "send_message", target: "lead_id=1", ok: true, detail: "dikonfirmasi" },
+            { id: 1, ts: now - 4000, actor: "dashboard", action: "login", ok: false, detail: "username atau password salah" },
+          ],
+    }),
   FollowUpStatus: () => wait(followStatus()),
   SetFollowUp: async (cfg) => {
     if (cfg.enabled && !cfg.persona_id) throw "pilih persona sebelum menyalakan auto follow up";

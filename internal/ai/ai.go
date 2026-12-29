@@ -214,26 +214,45 @@ type Message struct {
 	Content string `json:"content"`
 }
 
+// Reply: jawaban teks beserta pemakaian tokennya (0 kalau tidak dilaporkan).
+type Reply struct {
+	Text                string
+	TokensIn, TokensOut int
+}
+
+// jsonMode: penyedia yang menerima response_format. Yang lain cukup diminta
+// lewat prompt, dan jawabannya tetap diperiksa pemanggil.
+var jsonMode = map[string]bool{"openai": true, "gemini": true, "deepseek": true}
+
 // Chat meminta satu jawaban teks. Batas token dan temperature tidak dikirim
-// karena tidak semua model menerima nama atau nilainya.
-func (c *Client) Chat(ctx context.Context, model string, msgs []Message) (string, error) {
+// karena tidak semua model menerima nama atau nilainya. Pemakaian token tetap
+// dikembalikan walau jawabannya kosong.
+func (c *Client) Chat(ctx context.Context, model string, msgs []Message, asJSON bool) (Reply, error) {
 	var out struct {
 		Choices []struct {
 			Message struct {
 				Content any `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
+		Usage struct {
+			In  int `json:"prompt_tokens"`
+			Out int `json:"completion_tokens"`
+		} `json:"usage"`
 	}
 	in := map[string]any{"model": model, "messages": msgs}
+	if asJSON && jsonMode[c.Kind] {
+		in["response_format"] = map[string]string{"type": "json_object"}
+	}
 	if err := c.do(ctx, http.MethodPost, "/chat/completions", in, &out); err != nil {
-		return "", err
+		return Reply{}, err
 	}
-	if len(out.Choices) == 0 {
-		return "", &Error{Status: 200, Msg: "penyedia AI menjawab tanpa isi"}
+	r := Reply{TokensIn: out.Usage.In, TokensOut: out.Usage.Out}
+	if len(out.Choices) > 0 {
+		text, _ := out.Choices[0].Message.Content.(string)
+		r.Text = strings.TrimSpace(text)
 	}
-	text, _ := out.Choices[0].Message.Content.(string)
-	if text = strings.TrimSpace(text); text == "" {
-		return "", &Error{Status: 200, Msg: "penyedia AI menjawab tanpa isi"}
+	if r.Text == "" {
+		return r, &Error{Status: 200, Msg: "penyedia AI menjawab tanpa isi"}
 	}
-	return text, nil
+	return r, nil
 }

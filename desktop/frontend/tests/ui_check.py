@@ -354,6 +354,36 @@ def main() -> int:
 
         check("auto follow up: tinjau draft, ubah aturan, nyalakan, matikan", auto_follow_up)
 
+        # ---- Intelijen leads, biaya AI, audit ----
+        def insights():
+            page.locator("aside nav").get_by_text("Intelijen leads", exact=True).click()
+            expect(row(page, "Ibu Rina")).to_contain_text("Perlu ditangani")
+            row(page, "Ibu Rina").get_by_role("button", name="Alasan").click()
+            dlg = page.get_by_role("dialog")
+            expect(dlg.get_by_text("Pernah membalas")).to_be_visible()
+            pts = [int(t) for t in dlg.locator("li span.tabular").all_inner_texts()]
+            assert sum(pts) == 78, pts
+            dlg.get_by_role("button", name="Ubah").click()
+            page.fill("#mem-facts", "Anak kelas 6\nPunya dua anak")
+            dlg.get_by_role("button", name="Simpan ingatan").click()
+            expect(dlg.get_by_text("Punya dua anak")).to_be_visible()
+            dlg.get_by_role("button", name="Sudah ditangani").click()
+            expect(dlg.get_by_text("Perlu ditangani orang")).to_have_count(0)
+            page.keyboard.press("Escape")
+            page.select_option("#in-filter", "human")
+            expect(page.get_by_text("Tidak ada yang cocok.")).to_be_visible()
+            page.get_by_role("button", name="Nyalakan").click()
+            expect(page.get_by_text("● Analisis menyala")).to_be_visible()
+
+        check("intelijen leads: alasan skor, ingatan, handover, nyalakan", insights)
+
+        def audit():
+            page.locator("aside nav").get_by_text("Biaya AI & audit", exact=True).click()
+            expect(page.get_by_text("14 permintaan belum terhitung")).to_be_visible()
+            expect(row(page, "send_message")).to_contain_text("ChatGPT")
+
+        check("biaya AI dan audit log", audit)
+
         # ---- Logout ----
         def logout():
             page.get_by_role("button", name="Keluar").click()

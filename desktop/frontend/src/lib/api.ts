@@ -538,6 +538,89 @@ export interface AIProvider {
   error?: string;
   latency_ms: number;
   checked_at: number;
+  /** USD per 1 juta token; null = belum diisi. */
+  price_in: number | null;
+  price_out: number | null;
+}
+
+export interface Reason {
+  label: string;
+  points: number;
+}
+
+export interface Fact {
+  kind: string;
+  text: string;
+}
+
+export interface Insight {
+  intent: string;
+  confidence: number;
+  /** Kutipan pesan kontak yang menjadi dasar intent. */
+  evidence: string;
+  stage: string;
+  summary: string;
+  facts: Fact[];
+  next_action: string;
+  handover_reason?: string;
+  source: string;
+  model?: string;
+  updated_at: number;
+}
+
+export interface LeadInsight {
+  lead_id: number;
+  name: string;
+  phone: string;
+  label: string;
+  status: Status;
+  session: string;
+  score: number;
+  /** Jumlah poinnya selalu sama dengan score. */
+  reasons: Reason[];
+  opt_out: boolean;
+  needs_human: boolean;
+  /** null = belum dianalisis. */
+  insight: Insight | null;
+  history?: { msg_ts: number; intent: string; confidence: number; evidence: string; source: string }[];
+}
+
+export interface InsightConfig {
+  enabled: boolean;
+  include_inbound: boolean;
+  daily_limit: number;
+}
+
+export interface InsightStatus {
+  config: InsightConfig;
+  leads: LeadInsight[];
+  total: number;
+  analyzed_today: number;
+  error?: string;
+}
+
+export interface AIUsageRow {
+  purpose: string;
+  provider: string;
+  model: string;
+  calls: number;
+  errors: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  /** Permintaan yang biayanya tidak diketahui (harga token belum diisi). */
+  unpriced: number;
+  latency_ms: number;
+}
+
+export interface AuditEntry {
+  id: number;
+  ts: number;
+  actor: string;
+  action: string;
+  target?: string;
+  ok: boolean;
+  detail?: string;
 }
 
 export interface AIInput {
@@ -548,6 +631,8 @@ export interface AIInput {
   /** null = pakai API key yang tersimpan. */
   api_key: string | null;
   model: string;
+  price_in: number | null;
+  price_out: number | null;
   force?: boolean;
 }
 
@@ -661,6 +746,16 @@ export interface Api {
   DeletePersona(id: number): Promise<void>;
   /** Contoh pesan dari AI; tidak menyimpan dan tidak mengirim. lead_id 0 = obrolan contoh. */
   TryPersona(input: Persona & { lead_id: number }): Promise<{ text: string; warning: string }>;
+  InsightStatus(): Promise<InsightStatus>;
+  SetInsightConfig(cfg: InsightConfig): Promise<InsightStatus>;
+  LeadInsight(id: number): Promise<LeadInsight>;
+  /** Analisis sekarang; isi chat dikirim ke penyedia AI utama. */
+  AnalyzeLead(id: number): Promise<LeadInsight>;
+  SaveMemory(id: number, summary: string, facts: Fact[]): Promise<void>;
+  ResolveHandover(id: number): Promise<void>;
+  AIUsage(days: number): Promise<{ days: number; rows: AIUsageRow[] }>;
+  /** before 0 = terbaru; selain itu id terakhir dari halaman sebelumnya. */
+  AuditLog(before: number): Promise<{ entries: AuditEntry[] }>;
   FollowUpStatus(): Promise<FollowUpStatus>;
   SetFollowUp(cfg: FollowUpConfig): Promise<FollowUpStatus>;
   /** body "" = kirim isi apa adanya. */

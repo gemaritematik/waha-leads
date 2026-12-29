@@ -173,7 +173,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + quickReplySchema + deletedChatSchema + followUpSchema); err != nil {
+	if _, err := db.Exec(schema + quickReplySchema + deletedChatSchema + followUpSchema + insightSchema); err != nil {
 		return nil, fmt.Errorf("migrasi database: %w", err)
 	}
 	if err := migrateLeadAccount(db); err != nil {
@@ -184,6 +184,9 @@ func Open(path string) (*Store, error) {
 	}
 	if err := migrateOptOuts(db); err != nil {
 		return nil, fmt.Errorf("migrasi kontak STOP: %w", err)
+	}
+	if err := migrateAIPrice(db); err != nil {
+		return nil, fmt.Errorf("migrasi harga AI: %w", err)
 	}
 	if err := migrateFollowUps(db); err != nil {
 		return nil, fmt.Errorf("migrasi draft follow up: %w", err)
@@ -718,7 +721,7 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 
 	var leadID sql.NullInt64
 	if phone != "" {
-		if !m.FromMe && IsStop(m.Body) {
+		if !m.FromMe && IsOptOut(m.Body) {
 			if err := recordOptOut(ctx, tx, phone, m.TS); err != nil {
 				return nil, err
 			}

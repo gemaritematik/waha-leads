@@ -11,6 +11,8 @@ import { ChatGPTPage } from "@/pages/chatgpt";
 import { AIPage } from "@/pages/ai";
 import { AutoFollowUpPage } from "@/pages/autofollowup";
 import { PersonasPage } from "@/pages/personas";
+import { AuditPage } from "@/pages/audit";
+import { InsightsPage } from "@/pages/insights";
 import { FilesPage } from "@/pages/files";
 import { FollowupsPage } from "@/pages/followups";
 import { LeadsPage } from "@/pages/leads";
@@ -21,7 +23,7 @@ import { ServersPage } from "@/pages/servers";
 import { StatsPage } from "@/pages/stats";
 import { TemplatesPage } from "@/pages/templates";
 
-type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "autofollowup" | "personas" | "ai" | "recap" | "accounts" | "servers" | "chatgpt" | "mcp";
+type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "autofollowup" | "personas" | "ai" | "insights" | "audit" | "recap" | "accounts" | "servers" | "chatgpt" | "mcp";
 
 export default function App() {
   // Web: tetap masuk setelah refresh dan di tab baru selama token tersimpan.
@@ -92,6 +94,7 @@ export default function App() {
     { id: "chat", label: "Chat" },
     { id: "followups", label: "Follow up hari ini", badge: followCount },
     { id: "leads", label: "Leads" },
+    { id: "insights", label: "Intelijen leads" },
     { id: "templates", label: "Template pesan" },
     { id: "files", label: "File siap kirim" },
     { id: "autosend", label: "Auto kirim" },
@@ -110,7 +113,7 @@ export default function App() {
             <div className="text-ink-3">Admin leads</div>
           </div>
           <nav className="space-y-0.5">
-            {[...nav, { id: "servers" as Page, label: "Server WAHA", badge: null }, { id: "ai" as Page, label: "Penyedia AI", badge: null }, { id: "chatgpt" as Page, label: "ChatGPT", badge: null }, { id: "mcp" as Page, label: "Akses MCP", badge: null }].map((n) => (
+            {[...nav, { id: "servers" as Page, label: "Server WAHA", badge: null }, { id: "ai" as Page, label: "Penyedia AI", badge: null }, { id: "chatgpt" as Page, label: "ChatGPT", badge: null }, { id: "mcp" as Page, label: "Akses MCP", badge: null }, { id: "audit" as Page, label: "Biaya AI & audit", badge: null }].map((n) => (
               <button
                 key={n.id}
                 onClick={() => {
@@ -157,6 +160,8 @@ export default function App() {
           {page === "autofollowup" && <AutoFollowUpPage onGo={setPage} />}
           {page === "personas" && <PersonasPage />}
           {page === "ai" && <AIPage />}
+          {page === "insights" && <InsightsPage />}
+          {page === "audit" && <AuditPage />}
           {page === "recap" && <RecapPage />}
           {page === "accounts" && <AccountsPage onGoServers={() => setPage("servers")} />}
           {page === "servers" && <ServersPage onChanged={refreshServers} />}
