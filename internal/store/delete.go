@@ -36,12 +36,41 @@ func (s *Store) DeleteChat(ctx context.Context, server, session, chatID, phone s
 			return err
 		}
 	}
+	// STOP yang dicatat saat nomornya belum diketahui (@lid) ikut hilang kalau
+	// tidak dipindahkan dulu.
+	if phone != "" {
+		if err := keepStop(ctx, tx, server, session, chatID, phone); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE server = ? AND session = ? AND ts <= ?
 		AND (chat_id = ? OR (? != '' AND (chat_id IN (? || '@c.us', ? || '@s.whatsapp.net') OR lead_id = (SELECT id FROM leads WHERE phone = ?))))`,
 		server, session, at.Unix(), chatID, phone, phone, phone, phone); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// keepStop mencatat STOP di chat chatID sebagai milik phone.
+func keepStop(ctx context.Context, tx *sql.Tx, server, session, chatID, phone string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT body, ts FROM messages
+		WHERE server = ? AND session = ? AND chat_id = ? AND from_me = 0 AND body LIKE '%stop%' ORDER BY ts`, server, session, chatID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var body string
+		var ts int64
+		if err := rows.Scan(&body, &ts); err != nil {
+			return err
+		}
+		if IsStop(body) {
+			rows.Close() // satu koneksi: tutup sebelum menulis
+			return recordOptOut(ctx, tx, phone, ts)
+		}
+	}
+	return rows.Err()
 }
 
 // ChatDeletedAt: waktu Unix terakhir chat itu dihapus, 0 = tidak pernah.
@@ -53,7 +82,8 @@ func (s *Store) ChatDeletedAt(ctx context.Context, server, session, chatID, phon
 }
 
 // DeleteLeads menghapus leads beserta pesan tercatatnya. Statistik kirim tetap
-// ada tanpa nama leads. ID yang tidak ada dilewati; hasilnya jumlah yang dihapus.
+// ada tanpa nama leads, dan kontak yang pernah STOP tetap diingat (optout.go).
+// ID yang tidak ada dilewati; hasilnya jumlah yang dihapus.
 func (s *Store) DeleteLeads(ctx context.Context, ids []int64) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

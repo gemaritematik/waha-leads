@@ -82,9 +82,9 @@ func (s *Store) DeleteTemplate(ctx context.Context, id int64) error {
 
 // ---- Antrian auto kirim ----
 
-// Calon leads yang belum pernah dikirimi/membalas: hanya ini yang boleh punya
-// draft dan diambil auto kirim.
-const queueable = `status = 'belum_dichat' AND last_outbound_at = 0 AND last_inbound_at = 0`
+// Calon leads yang belum pernah dikirimi/membalas dan tidak pernah membalas
+// STOP: hanya ini yang boleh punya draft dan diambil auto kirim.
+const queueable = `status = 'belum_dichat' AND last_outbound_at = 0 AND last_inbound_at = 0 AND ` + notOptedOut
 
 // Antrian auto kirim: calon leads dengan draft, belum ditandai gagal, dan
 // nomornya tidak diketahui tidak terdaftar di WhatsApp.
