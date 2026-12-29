@@ -79,22 +79,6 @@ def main() -> int:
 
         check("ubah status: tabel dan angka tab ikut berubah", change_status)
 
-        # ---- Kontak STOP: putuskan dan batalkan ----
-        def opt_outs():
-            menu = page.locator("aside nav button").filter(has_text="Kontak STOP")
-            expect(menu).to_have_text(re.compile(r"1$"))
-            menu.click()
-            expect(page.get_by_role("heading", name="Perlu diputuskan (1)")).to_be_visible()
-            page.get_by_role("button", name="Bukan, boleh dihubungi").click()
-            expect(page.get_by_role("heading", name="Perlu diputuskan (0)")).to_be_visible()
-            page.get_by_role("button", name="Batalkan STOP").click()
-            page.get_by_role("button", name="Ya, batalkan STOP").click()
-            expect(page.get_by_role("heading", name="Sudah berhenti (0)")).to_be_visible()
-            expect(menu).to_have_text("Kontak STOP")
-            page.locator("aside nav").get_by_text("Leads", exact=True).click()
-
-        check("kontak STOP: putuskan dan batalkan", opt_outs)
-
         # ---- Catatan ----
         def save_note():
             today = datetime.now(WIB).strftime("%Y-%m-%d")
@@ -514,6 +498,22 @@ def main() -> int:
             expect(row(page, "send_message")).to_contain_text("ChatGPT")
 
         check("biaya AI dan audit log", audit)
+
+        # ---- Kontak STOP: putuskan dan batalkan ----
+        def opt_outs():
+            menu = page.locator("aside nav button").filter(has_text="Kontak STOP")
+            expect(menu).to_have_text(re.compile(r"1$"))
+            menu.click()
+            expect(page.get_by_role("heading", name="Perlu diputuskan (1)")).to_be_visible()
+            page.get_by_role("button", name="Bukan, boleh dihubungi").click()
+            expect(page.get_by_role("heading", name="Perlu diputuskan (0)")).to_be_visible()
+            page.get_by_role("button", name="Batalkan STOP").click()
+            page.get_by_role("button", name="Ya, batalkan STOP").click()
+            expect(page.get_by_role("heading", name="Sudah berhenti (0)")).to_be_visible()
+            expect(menu).to_have_text("Kontak STOP")
+            page.locator("aside nav").get_by_text("Leads", exact=True).click()
+
+        check("kontak STOP: putuskan dan batalkan", opt_outs)
 
         # ---- Logout ----
         def logout():
