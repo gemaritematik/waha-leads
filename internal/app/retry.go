@@ -18,7 +18,9 @@ type RetryPreview struct {
 	Queued bool `json:"queued"`
 	// Reply: teks yang akan dikirim persis seperti ini. Result: siap, atau alasan
 	// AI tetap tidak bisa menjawab.
-	Reply       string `json:"reply,omitempty"`
+	Reply string `json:"reply,omitempty"`
+	// Incoming: pesan pelanggan yang dijawab.
+	Incoming    string `json:"incoming,omitempty"`
 	Result      string `json:"result"`
 	Error       string `json:"error,omitempty"`
 	To          string `json:"to"`
@@ -30,6 +32,30 @@ type RetryPreview struct {
 type pendingRetry struct {
 	Reply   store.Reply // isi dan versi yang disetujui
 	Expires time.Time
+	// Want: hanya untuk AnswerLead; pesan yang dijawab saat pratinjau dibuat.
+	Want  *store.Unanswered
+	Usage []store.AIUsage // belum tercatat karena barisnya belum ada
+}
+
+var errRetryCode = errors.New("kode konfirmasi salah, sudah dipakai, atau kedaluwarsa; panggil lagi tanpa confirm_code")
+
+const retryQueued = "Masuk antrean, biasanya terkirim dalam beberapa detik. Cek hasilnya di auto_reply_history."
+
+// contactLimit: batas balasan otomatis per kontak.
+func (a *App) contactLimit(ctx context.Context, cfg ReplyConfig, server, session, contact string) error {
+	for _, c := range []struct {
+		max  int
+		span time.Duration
+	}{{cfg.MaxPerHour, time.Hour}, {cfg.MaxPerDay, 24 * time.Hour}} {
+		sent, err := a.Store.CountAutoReplies(ctx, server, session, contact, a.now().Add(-c.span))
+		if err != nil {
+			return err
+		}
+		if sent >= c.max {
+			return errors.New("batas balasan otomatis untuk kontak ini sudah tercapai")
+		}
+	}
+	return nil
 }
 
 // checkRetry: alasan balasan ini tidak boleh dicoba lagi, dan data terbarunya.
@@ -89,17 +115,8 @@ func (a *App) checkRetry(ctx context.Context, id int64) (*store.Reply, *store.Le
 	if err != nil {
 		return fail(err)
 	}
-	for _, c := range []struct {
-		max  int
-		span time.Duration
-	}{{cfg.MaxPerHour, time.Hour}, {cfg.MaxPerDay, 24 * time.Hour}} {
-		sent, err := a.Store.CountAutoReplies(ctx, j.Server, j.Session, j.Contact, a.now().Add(-c.span))
-		if err != nil {
-			return fail(err)
-		}
-		if sent >= c.max {
-			return fail(errors.New("batas balasan otomatis untuk kontak ini sudah tercapai"))
-		}
+	if err := a.contactLimit(ctx, cfg, j.Server, j.Session, j.Contact); err != nil {
+		return fail(err)
 	}
 	return j, l, n, nil
 }
@@ -113,8 +130,8 @@ func (a *App) RetryReply(ctx context.Context, id int64, code string) (*RetryPrev
 		p, ok := a.retries[code]
 		delete(a.retries, code)
 		a.replyMu.Unlock()
-		if !ok || a.now().After(p.Expires) || p.Reply.ID != id {
-			return nil, errors.New("kode konfirmasi salah, sudah dipakai, atau kedaluwarsa; panggil lagi tanpa confirm_code")
+		if !ok || a.now().After(p.Expires) || p.Want != nil || p.Reply.ID != id {
+			return nil, errRetryCode
 		}
 		if _, _, _, err := a.checkRetry(ctx, id); err != nil {
 			return nil, err
@@ -127,12 +144,18 @@ func (a *App) RetryReply(ctx context.Context, id int64, code string) (*RetryPrev
 			return nil, errors.New("keadaannya berubah sejak pratinjau; panggil lagi tanpa confirm_code")
 		}
 		return &RetryPreview{ReplyID: id, Queued: true, Reply: p.Reply.Body, Result: "disetujui", To: p.Reply.Contact, Session: p.Reply.Session,
-			Note: "Masuk antrean, biasanya terkirim dalam beberapa detik. Cek hasilnya di auto_reply_history."}, nil
+			Note: retryQueued}, nil
 	}
 	j, l, n, err := a.checkRetry(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	return a.previewReply(ctx, j, l, n, "Dicoba lagi", nil)
+}
+
+// previewReply meminta AI menulis balasan j dan menyimpan teksnya di memori
+// sampai disetujui. want: lihat pendingRetry.
+func (a *App) previewReply(ctx context.Context, j *store.Reply, l *store.Lead, n *store.ReplyNumber, label string, want *store.Unanswered) (*RetryPreview, error) {
 	cfg, err := a.ReplyConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -152,19 +175,24 @@ func (a *App) RetryReply(ctx context.Context, id int64, code string) (*RetryPrev
 	if err != nil {
 		return nil, err
 	}
-	a.trace(ctx, j, store.StagePersona, store.TraceOK, "Dicoba lagi · "+persona.Name)
+	a.trace(ctx, j, store.StagePersona, store.TraceOK, label+" · "+persona.Name)
+	var usage []store.AIUsage
 	d, err := a.composeReply(ctx, aiCall{Purpose: usageReply, Track: func(u store.AIUsage) {
+		if j.ID == 0 {
+			usage = append(usage, u)
+			return
+		}
 		_ = a.Store.AddReplyUsage(context.WithoutCancel(ctx), j.ID, u)
 	}}, prov, persona, l, msgs, j.FirstTS, fresh)
 	if err != nil {
 		return nil, err
 	}
 	a.traceDecision(ctx, j, d, prov)
-	out := &RetryPreview{ReplyID: id, Reply: d.Body, Result: d.Reason, Error: d.Err, To: j.Contact, Session: j.Session, Note: "Tidak ada yang dikirim. AI tetap tidak bisa menjawab; balas lewat Chat."}
+	out := &RetryPreview{ReplyID: j.ID, Incoming: j.Incoming, Reply: d.Body, Result: d.Reason, Error: d.Err, To: j.Contact, Session: j.Session, Note: "Tidak ada yang dikirim. AI tetap tidak bisa menjawab; balas lewat Chat."}
 	if d.Status != store.ReplyReady {
 		return out, nil
 	}
-	code, err = randomCode()
+	code, err := randomCode()
 	if err != nil {
 		return nil, err
 	}
@@ -179,9 +207,9 @@ func (a *App) RetryReply(ctx context.Context, id int64, code string) (*RetryPrev
 	if a.retries == nil {
 		a.retries = map[string]pendingRetry{}
 	}
-	a.retries[code] = pendingRetry{Reply: *j, Expires: a.now().Add(10 * time.Minute)}
+	a.retries[code] = pendingRetry{Reply: *j, Expires: a.now().Add(10 * time.Minute), Want: want, Usage: usage}
 	out.Result, out.ConfirmCode = "siap", code
-	out.Note = "BELUM dikirim. Tunjukkan teksnya ke pemilik; hanya setelah pemilik setuju, panggil lagi dengan reply_id yang sama dan confirm_code. Kode berlaku 10 menit dan sekali pakai."
+	out.Note = "BELUM dikirim. Tunjukkan teksnya ke pemilik; hanya setelah pemilik setuju, panggil lagi dengan reply_id atau lead_id yang sama dan confirm_code. Kode berlaku 10 menit dan sekali pakai."
 	return out, nil
 }
 

@@ -437,6 +437,37 @@ def main() -> int:
 
         check("auto balas: daftar CS, draft, konfirmasi otomatis, jeda, coba, mode testing, coba lagi", auto_reply)
 
+        def answer_now():
+            page.locator("aside nav").get_by_text("Chat", exact=True).click()
+            page.get_by_role("tab", name=re.compile("^Leads")).click()
+            ai = page.locator("[data-chat]").filter(has=page.get_by_text(re.compile("^(AI|Perlu CS)$"))).filter(has_text="Iya kak, boleh").first
+            ai.click()
+            page.get_by_role("radiogroup", name="Dipegang").get_by_role("radio", name="CS").click()
+            expect(page.get_by_role("radio", name="CS")).to_be_checked()
+            # Dipegang CS: alasannya jelas dan tidak ada yang dikirim.
+            page.get_by_role("button", name="Balas dengan AI").click()
+            dlg = page.get_by_role("dialog")
+            expect(dlg.get_by_text("Pilih AI dulu")).to_be_visible()
+            dlg.get_by_role("button", name="Tutup").click()
+            page.get_by_role("radio", name="AI").click()
+            expect(page.get_by_role("radio", name="AI")).to_be_checked()
+            page.get_by_role("button", name="Balas dengan AI").click()
+            expect(dlg.get_by_text("Iya kak, boleh")).to_be_visible()
+            dlg.get_by_role("button", name="Batal").click()
+            expect(page.get_by_text("paling butuh bantuan")).to_have_count(0)
+            page.get_by_role("button", name="Balas dengan AI").click()
+            dlg.get_by_role("button", name="Kirim").click()
+            expect(page.get_by_text("paling butuh bantuan")).to_have_count(1)
+            expect(page.get_by_role("button", name="Balas dengan AI")).to_have_count(0)
+            # AI tidak tahu jawabannya: tidak ada tombol Kirim.
+            page.locator("[data-chat]").filter(has_text="English Corner Way Halim").click()
+            page.get_by_role("button", name="Balas dengan AI").click()
+            expect(dlg.get_by_text("AI tidak tahu jawabannya.")).to_be_visible()
+            expect(dlg.get_by_role("button", name="Kirim")).to_have_count(0)
+            dlg.get_by_role("button", name="Tutup").click()
+
+        check("chat: balas dengan AI, pratinjau, alasan ditolak", answer_now)
+
         def chat_reply_toggle():
             page.locator("aside nav").get_by_text("Chat", exact=True).click()
             page.get_by_role("tab", name=re.compile("^Leads")).click()

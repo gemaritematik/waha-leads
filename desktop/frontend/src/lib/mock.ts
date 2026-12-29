@@ -785,6 +785,22 @@ export const mockApi: Api = {
     replies = replies.map((r) => (r.id === id ? { ...r, status: "sent", manual: true, handled: false, reason: "", error: undefined, body: "Halo, alamat kami di Jl. Contoh 1. Mau dibantu daftar?", sent_at: now } : r));
     return { reply_id: id, queued: true, result: "disetujui" };
   },
+  AnswerWithAI: async (target, code) => {
+    const l = leads.find((x) => x.id === target.lead_id)!;
+    const session = target.session || l.wa_session;
+    const h = mockHandler({ ...target, session });
+    await wait(null, 300);
+    if (h.handler !== "ai") throw h.can_assign ? "chat ini sedang dipegang CS. Pilih AI dulu, lalu coba lagi" : h.reason!;
+    const room = mockRoom(session, l.phone + "@c.us");
+    const last = room[room.length - 1];
+    if (last.from_me) throw "tidak ada pesan pelanggan yang belum dijawab";
+    if (last.body.includes("harga") || l.name.startsWith("English Corner")) return { reply_id: 0, queued: false, incoming: last.body, reply: "", result: "AI tidak tahu jawabannya." };
+    const reply = "Terima kasih sudah membalas, Kak. Boleh tahu, saat ini paling butuh bantuan di bagian apa?";
+    if (!code) return { reply_id: 0, queued: false, incoming: last.body, reply, result: "siap", confirm_code: "contoh" };
+    room.push({ id: `ai${l.id}-${room.length}`, from_me: true, body: reply, ts: Math.floor(Date.now() / 1000), has_media: false, quote: { body: last.body, from: "contact" } });
+    replies = replies.map((r) => (r.lead_id === l.id ? { ...r, handled: true } : r));
+    return { reply_id: 99, queued: true, result: "disetujui" };
+  },
   AutoReplyHistory: (before) => wait({ entries: before ? [] : replies.filter((r) => ["sent", "handover", "discarded", "uncertain"].includes(r.status)) }),
   TestAutoReply: (i) =>
     wait(

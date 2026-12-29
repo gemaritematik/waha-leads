@@ -35,6 +35,7 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
   const room = useRoom(selected);
   const { lead } = room;
   const group = !!selected && isGroup(selected);
+  const last = room.messages[room.messages.length - 1];
 
   // Data terbaru chat terpilih (nama, status leads) dari daftar.
   const sel = selected ? ([...chats, ...(inbox.groups ?? [])].find((c) => chatKey(c) === room.key) ?? selected) : null;
@@ -131,6 +132,8 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
               onTogglePanel={() => setPanel((v) => !v)}
               loading={room.loading}
               onReload={() => void room.load(sel)}
+              unanswered={last && !last.from_me ? last.id : ""}
+              onAnswered={() => void room.load(sel, true)}
               onDelete={() => setDeleting(sel)}
             />
             <MessageList key={room.key} messages={room.messages} source={sel} contact={displayName(sel)} group={group} loading={room.loading} error={room.error} stick={room.stick} />

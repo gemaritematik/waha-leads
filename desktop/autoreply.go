@@ -67,3 +67,13 @@ func (a *App) AssignHandler(items []map[string]any, to string) (any, error) {
 	var out any
 	return out, a.call(http.MethodPost, "/api/handlers/assign", map[string]any{"items": items, "to": to}, &out)
 }
+
+// AnswerWithAI: AI menjawab pesan leads yang belum dijawab. code kosong = pratinjau.
+func (a *App) AnswerWithAI(target map[string]any, code string) (any, error) {
+	body := map[string]any{"confirm_code": code}
+	for _, k := range []string{"server", "session", "lead_id"} {
+		body[k] = target[k]
+	}
+	var out any
+	return out, a.slow(http.MethodPost, "/api/autoreply/answer", body, &out)
+}
