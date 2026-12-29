@@ -397,6 +397,8 @@ func (a *App) RunAutoSend(ctx context.Context) {
 					slog.Info("riwayat statistik lama dibuang", "baris", n, "simpan_hari", KeepEvents)
 				}
 			}
+			// Follow up dulu: kontaknya sudah kenal, dan jatah jedanya sama.
+			a.FollowUpSendTick(ctx)
 			a.AutoSendTick(ctx)
 		}
 	}
