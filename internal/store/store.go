@@ -182,6 +182,9 @@ func Open(path string) (*Store, error) {
 	if err := migrateMessageKey(db); err != nil {
 		return nil, fmt.Errorf("migrasi kunci pesan: %w", err)
 	}
+	if err := migrateOptOuts(db); err != nil {
+		return nil, fmt.Errorf("migrasi kontak STOP: %w", err)
+	}
 	return &Store{db: db}, nil
 }
 
@@ -343,9 +346,18 @@ func (s *Store) ImportLeads(ctx context.Context, leads []Lead) (ImportResult, er
 	defer tx.Rollback()
 	now := time.Now().Unix()
 	for _, l := range leads {
-		r, err := tx.ExecContext(ctx, `INSERT INTO leads (phone, name, category, address, source, status, draft, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, 'belum_dichat', ?, ?, ?) ON CONFLICT(phone) DO NOTHING`,
-			l.Phone, l.Name, l.Category, l.Address, l.Source, l.Draft, now, now)
+		// Kontak STOP tetap boleh diimpor, tapi tanpa pesan auto kirim.
+		stopped, err := optedOut(ctx, tx, l.Phone)
+		if err != nil {
+			return res, err
+		}
+		reason := ""
+		if stopped {
+			l.Draft, reason = "", optOutReason
+		}
+		r, err := tx.ExecContext(ctx, `INSERT INTO leads (phone, name, category, address, source, status, draft, auto_error, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, 'belum_dichat', ?, ?, ?, ?) ON CONFLICT(phone) DO NOTHING`,
+			l.Phone, l.Name, l.Category, l.Address, l.Source, l.Draft, reason, now, now)
 		if err != nil {
 			return res, err
 		}
@@ -470,7 +482,17 @@ func (s *Store) UpdateLead(ctx context.Context, id int64, u LeadUpdate) (*Lead, 
 		if d != "" && !l.Queueable() {
 			return nil, errors.New("pesan auto kirim hanya untuk calon leads (status belum_dichat) yang belum pernah dikirimi")
 		}
+		stopped, err := optedOut(ctx, s.db, l.Phone)
+		if err != nil {
+			return nil, err
+		}
+		if stopped && d != "" {
+			return nil, errors.New("kontak ini pernah membalas STOP, jadi pesan auto kirim tidak bisa dipasang")
+		}
 		l.Draft, l.AutoError = d, ""
+		if stopped {
+			l.AutoError = optOutReason
+		}
 	}
 	now := time.Now()
 	_, err = s.db.ExecContext(ctx, `UPDATE leads SET status=?, notes=?, next_followup=?, name=?, category=?, wa_server=?, wa_session=?, draft=?, auto_error=?, updated_at=? WHERE id=?`,
@@ -693,6 +715,11 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 
 	var leadID sql.NullInt64
 	if phone != "" {
+		if !m.FromMe && IsStop(m.Body) {
+			if err := recordOptOut(ctx, tx, phone, m.TS); err != nil {
+				return nil, err
+			}
+		}
 		var id int64
 		var status string
 		err := tx.QueryRowContext(ctx, `SELECT id, status FROM leads WHERE phone = ?`, phone).Scan(&id, &status)
