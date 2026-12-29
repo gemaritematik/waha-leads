@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -141,4 +142,46 @@ INSERT INTO messages VALUES ('a', 1, 'vps1', 'nomor1', 'x', 1, 'lama', 10), ('b'
 	}
 	s.Close()
 	open(t, path) // dibuka ulang: migrasi tidak boleh gagal kedua kalinya
+}
+
+// Tabel followups tanpa kolom manual: draft lama dianggap disetujui otomatis.
+func TestMigrasiPenyetujuFollowUp(t *testing.T) {
+	ctx, now := context.Background(), time.Now()
+	path := filepath.Join(t.TempDir(), "old.db")
+	s := open(t, path)
+	if _, err := s.db.Exec(`ALTER TABLE followups DROP COLUMN manual;
+		INSERT INTO leads (id, phone, created_at, updated_at) VALUES (1, '6281111', 1, 1), (2, '6282222', 1, 1);
+		INSERT INTO followups (lead_id, anchor, step, body, status, created_at, updated_at)
+			VALUES (1, 1, 1, 'lama', 'approved', 1, 1), (2, 1, 1, 'lama', 'approved', 1, 1);`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	open(t, path).Close()
+	s = open(t, path) // dibuka ulang: migrasi tidak boleh gagal kedua kalinya
+	claim := func(id int64, want bool) {
+		t.Helper()
+		if ok, err := s.ClaimFollowUp(ctx, id, now); err != nil || ok != want {
+			t.Fatalf("draft %d diambil=%v (%v), harusnya %v", id, ok, err, want)
+		}
+	}
+	claim(1, false) // belum ada pengaturan = Tinjau dulu
+	s.SetSetting(ctx, FollowUpKey, map[string]any{"auto": false})
+	claim(1, false)
+	s.SetSetting(ctx, FollowUpKey, map[string]any{"auto": true})
+	if err := s.HoldFollowUps(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	claim(1, true)
+	claim(1, false) // tidak diambil dua kali
+	s.SetSetting(ctx, FollowUpKey, map[string]any{"auto": false})
+	if err := s.HoldFollowUps(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := s.GetFollowUp(ctx, 2); err != nil || f.Status != FollowReview {
+		t.Fatalf("draft lama harus ditinjau lagi: %+v %v", f, err)
+	}
+	if ok, err := s.ApproveFollowUp(ctx, 2, "", now); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	claim(2, true)
 }
