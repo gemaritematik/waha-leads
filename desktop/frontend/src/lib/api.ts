@@ -767,6 +767,26 @@ export interface ChatReplyState {
   reason?: string;
 }
 
+/** Satu leads di satu nomor; server dan session kosong = nomor pemegangnya. */
+export interface HandlerRef {
+  server: string;
+  session: string;
+  lead_id: number;
+}
+
+/** Siapa yang memegang percakapan sekarang. */
+export interface Handler extends HandlerRef {
+  handler: "ai" | "cs";
+  /** false = auto balas tidak berlaku untuk kontak ini; lihat reason. */
+  can_assign: boolean;
+  reason?: string;
+  /** Kapan kembali ke AI; -1 = sampai diserahkan, 0 = tidak diketahui. */
+  until: number;
+  /** false = tulisan AI ditinjau dulu. */
+  auto: boolean;
+  needs_human: boolean;
+}
+
 export interface Api {
   GetSettings(): Promise<Settings>;
   Login(baseUrl: string, username: string, password: string): Promise<{ expiresAt: string }>;
@@ -853,6 +873,9 @@ export interface Api {
   AutoReplyHistory(before: number): Promise<{ entries: AutoReply[] }>;
   /** Simulasi; tidak mengirim dan tidak menyimpan. */
   TestAutoReply(input: { message: string; server: string; session: string; persona_id: number }): Promise<ReplyTest>;
+  Handlers(items: HandlerRef[]): Promise<{ handlers: Handler[] }>;
+  /** Yang auto balasnya tidak berlaku dilewati (skipped). */
+  AssignHandler(items: HandlerRef[], to: "ai" | "cs"): Promise<{ updated: number; skipped: number }>;
   ChatReplyState(server: string, session: string, leadId: number): Promise<ChatReplyState>;
   ApplyDrafts(input: DraftInput): Promise<{ updated: number }>;
   /** Calon leads yang cocok dengan filter, untuk ditinjau sebelum diisi pesan. */

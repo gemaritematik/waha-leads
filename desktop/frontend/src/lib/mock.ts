@@ -1,7 +1,7 @@
 // Data contoh untuk mengerjakan tampilan di browser. Semua nama dan nomor fiktif.
 import {
   type QuickReply, SavedFile, STATUSES, queueable, renderTemplate } from "./api";
-import type { AutoReply, ReplyConfig, ReplyNumber, ReplyPause, ReplyStatus, InsightConfig, InsightStatus, LeadInsight, AIPreset, AIProvider, FollowUpConfig, FollowUpDraft, FollowUpStatus, Persona, Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, ServerInfo, Status, Template } from "./api";
+import type { Handler, HandlerRef, AutoReply, ReplyConfig, ReplyNumber, ReplyPause, ReplyStatus, InsightConfig, InsightStatus, LeadInsight, AIPreset, AIProvider, FollowUpConfig, FollowUpDraft, FollowUpStatus, Persona, Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, ServerInfo, Status, Template } from "./api";
 
 const now = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -419,6 +419,16 @@ let chatgptConnections = [
   { id: "g1", name: "ChatGPT", created_at: Math.floor(Date.now() / 1000) - 2 * 86400, last_used_at: Math.floor(Date.now() / 1000) - 600 },
 ];
 
+const mockHandler = (r: HandlerRef): Handler => {
+  const l = leads.find((x) => x.id === r.lead_id);
+  const session = r.session || l?.wa_session || "";
+  const n = replyNumbers.find((x) => x.session === session);
+  const p = replyPauses.find((x) => x.session === session && x.contact === l?.phone);
+  const off = !session ? "Belum dipegang nomor WhatsApp mana pun." : !replyCfg.enabled ? "Auto balas dimatikan." : !n?.enabled ? "Auto balas di nomor ini mati." : "";
+  const needs = replies.some((x) => x.lead_id === r.lead_id && x.session === session && ["handover", "uncertain"].includes(x.status) && !x.handled);
+  return { ...r, handler: off || p ? "cs" : "ai", can_assign: !off, reason: off || p?.reason, until: p?.until ?? 0, auto: !!n?.auto, needs_human: needs };
+};
+
 export const mockApi: Api = {
   GetSettings: () => wait({ baseUrl: "https://leads.example.com", username: "admin" }),
   Login: async (_b, _u, p) => {
@@ -773,6 +783,16 @@ export const mockApi: Api = {
       },
       400,
     ),
+  Handlers: (items) => wait({ handlers: items.map(mockHandler) }),
+  AssignHandler: async (items, to) => {
+    let updated = 0;
+    for (const h of items.map(mockHandler)) {
+      if (!h.can_assign) continue;
+      await mockApi.PauseAutoReply({ server: h.server || "vps1", session: h.session || leads.find((l) => l.id === h.lead_id)!.wa_session, lead_id: h.lead_id, resume: to === "ai" });
+      updated++;
+    }
+    return { updated, skipped: items.length - updated };
+  },
   ChatReplyState: (_server, session, leadId) => {
     const phone = leads.find((l) => l.id === leadId)?.phone;
     const p = replyPauses.find((x) => x.session === session && x.contact === phone);

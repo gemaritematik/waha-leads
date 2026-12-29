@@ -59,6 +59,32 @@ func registerAutoReply(mux *http.ServeMux, a *app.App, adminOnly func(http.Handl
 		st, err := a.ChatReplyState(r.Context(), acc.Server, acc.Session, queryID(r, "lead_id"))
 		reply(w, st, err)
 	}))
+	// Siapa yang memegang percakapan. POST karena daftarnya bisa panjang.
+	mux.Handle("POST /api/handlers", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Items []app.HandlerRef `json:"items"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		list, err := a.Handlers(r.Context(), in.Items)
+		reply(w, map[string]any{"handlers": list}, err)
+	}))
+	mux.Handle("POST /api/handlers/assign", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			To    string           `json:"to"`
+			Items []app.HandlerRef `json:"items"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		out, err := a.AssignHandler(r.Context(), in.Items, in.To)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, out, nil)
+	}))
 	mux.Handle("POST /api/autoreply/pause", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in app.ReplyPauseInput
 		if !decode(w, r, &in) {

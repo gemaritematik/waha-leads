@@ -111,6 +111,8 @@ AI menjawab pesan pelanggan yang baru masuk lewat webhook, terpisah dari auto fo
 2. Di menu *Auto balas*, tekan **Atur** di nomornya: pilih persona, mode, siapa yang dibalas, jeda, dan jam aktif. Tiap nomor punya pengaturannya sendiri.
 3. Nyalakan nomornya, lalu nyalakan auto balas.
 
+**Siapa yang memegang.** Halaman Chat (daftar dan kepala ruang chat) dan Leads (kolom *Dipegang* dan panel) menunjukkan **AI**, **CS**, atau **Perlu CS** (AI meminta CS menjawab pesan terakhirnya). Pilih AI atau CS untuk memindahkannya; di Leads bisa banyak sekaligus lewat **Serahkan ke AI** dan **Pegang CS**. CS memegang sampai diserahkan lagi, dan AI mulai menjawab dari pesan pelanggan berikutnya. Kalau auto balas mati, kontaknya STOP, atau bukan yang dibalas nomor itu, pemegangnya selalu CS.
+
 | Pengaturan | Bawaan | Arti |
 | --- | --- | --- |
 | Mode | Tinjau dulu | *Kirim otomatis* harus disetujui di dialog (HTTP: `confirm_auto: true`, tanpa itu dijawab 409) |
