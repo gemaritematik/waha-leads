@@ -2,8 +2,8 @@
 //
 // Ada tiga server MCP:
 //   - harian (/mcp): chat, leads, auto kirim, memantau, dan melihat fitur AI; 33 tools.
-//   - admin (/mcp/admin): tools harian + 22 tools kelola sesi, AI, auto balas, dan audit.
-//   - ChatGPT (/mcp/chatgpt): tools harian + 6 tools kelola sesi, 13 tools AI, auto balas, auto follow up, dan template, + widget QR login.
+//   - admin (/mcp/admin): tools harian + 24 tools kelola sesi, AI, auto balas, dan audit.
+//   - ChatGPT (/mcp/chatgpt): tools harian + 6 tools kelola sesi, 15 tools AI, auto balas, auto follow up, dan template, + widget QR login.
 package mcptools
 
 import (

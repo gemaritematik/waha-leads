@@ -14,8 +14,8 @@ WhatsApp ──► WAHA (beberapa server, beberapa nomor) ──webhook──►
 | Endpoint | Token | Tools |
 | --- | --- | --- |
 | `/mcp` | `MCP_TOKEN` | 33 tools harian |
-| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 33 tools harian + 22 tools admin |
-| `/mcp/chatgpt` | Login OAuth dengan akun admin | 33 tools harian + 6 tools kelola nomor + 12 tools AI + 1 tool template + 1 khusus widget |
+| `/mcp/admin` | `MCP_ADMIN_TOKEN` atau token login admin | 33 tools harian + 24 tools admin |
+| `/mcp/chatgpt` | Login OAuth dengan akun admin | 33 tools harian + 6 tools kelola nomor + 14 tools AI + 1 tool template + 1 khusus widget |
 
 Harian:
 
@@ -38,6 +38,8 @@ Juga `list_templates`, `render_template`, `autosend_status`, `stats`, `check_num
 **AI di MCP.** Semua endpoint: `list_ai_providers`, `check_ai_health` (mengetes tiap penyedia dengan modelnya), `list_ai_models`, `list_personas`, dan `followup_status`. Hanya di ChatGPT dan admin: `select_ai` (pilih penyedia dan model; dites dulu, dan tidak berubah kalau gagal) dan `save_persona` (mengganti persona lama perlu `confirm=true`). API key hanya diisi dari dashboard.
 
 **Auto balas di MCP.** Semua endpoint: `auto_reply_status` dan `auto_reply_history`. Hanya di ChatGPT dan admin: `configure_auto_reply`, `toggle_auto_reply`, `test_auto_reply` (simulasi, tidak mengirim), dan `pause_auto_reply`. Perubahan yang membuat pesan terkirim tanpa ditinjau memakai dua langkah: panggilan pertama hanya menampilkan akibatnya dan `confirm_code` (10 menit, sekali pakai, hanya untuk perubahan itu). Mematikan, menjeda, dan kembali ke draft langsung berlaku. Di nomor yang sudah otomatis, mengganti persona, memperluas audience, dan memperpanjang jam aktif juga perlu persetujuan.
+
+**Mencoba dan memperbaiki auto balas di MCP.** `configure_auto_reply` punya `test_mode` dan `test_phones` (juga di dashboard, bagian Mode testing): hanya nomor itu yang dibalas, walau bukan leads; STOP, jeda, dan semua batas tetap berlaku. `reset_test_context` membuat AI menganggap percakapan dengan satu nomor testing baru dimulai, tanpa menghapus riwayat, STOP, atau hitungan batas. `retry_auto_reply` mencoba lagi balasan yang gagal: panggilan pertama menunjukkan teks barunya, panggilan kedua dengan `confirm_code` mengirim teks itu persis, sekali. `auto_reply_history` menampilkan tahapan tiap balasan (`trace`).
 
 **Monitoring AI di MCP.** Semua endpoint, hanya baca: `system_status` (semua komponen sekaligus beserta masalah dan cara memperbaikinya), `webhook_status` (webhook dan pesan pelanggan terakhir per nomor), `queue_status` (isi antrean dan alasan tidak terkirim), `ai_usage_stats` (token, biaya, latency, error), dan `get_lead_ai_status` (kenapa AI tidak membalas satu orang). Tiap komponen punya `state`: `disabled`, `paused`, `error`, `enabled` (menyala tapi sedang tidak bekerja), `running` (berjalan, belum terbukti berhasil), atau `healthy`. API key, URL webhook, dan rahasia lain tidak pernah ditampilkan.
 
@@ -119,12 +121,14 @@ AI menjawab pesan pelanggan yang baru masuk lewat webhook, terpisah dari auto fo
 | Yang dibalas | Hanya leads | Leads impor, atau berstatus Minat/Closing. *Semua orang* ikut mengirim chat pribadi di nomor itu ke penyedia AI |
 | Jeda / paling lama menunggu | 20 / 90 detik | Pesan beruntun digabung jadi satu balasan; tiap pesan mengulang jeda sampai batas tunggunya |
 | Jam aktif | Sepanjang hari | Di luar jam ini pesannya masuk daftar *Perlu dijawab CS* |
-| Diam setelah CS membalas | 12 jam | Berlaku untuk pesan yang ditulis orang dari HP, dashboard, atau MCP. Auto kirim dan auto follow up tidak dihitung, jadi leads yang membalasnya tetap dijawab |
+| Diam setelah CS membalas | 12 jam | Berlaku untuk pesan yang ditulis orang dari HP, dashboard, atau MCP. Isi template tersimpan, auto kirim, dan auto follow up tidak dihitung, jadi leads yang membalasnya tetap dijawab. Kalau pengirimnya tidak diketahui, balasan berikutnya ditinjau dulu |
 | Batas per kontak | 10 per jam, 30 per hari | Lewat dari ini dianggap bot: dijeda dan diserahkan ke CS |
 | Batas permintaan AI | 300 per hari | Untuk semua nomor |
 
 - **Tidak dibalas:** grup, status, saluran, pesan lebih lama dari 5 menit (riwayat setelah scan QR), balasan otomatis bot lain, nomor kita sendiri, dan kontak yang minta berhenti.
 - **Diserahkan ke CS, tidak dikirim:** AI gagal, tidak tahu jawabannya, diminta bicara dengan orang, hanya ada lampiran, atau tulisannya memuat angka atau link yang tidak ada di fakta. Alasannya tampil di *Perlu dijawab CS* dan hilang sendiri setelah CS membalas.
+- **Mode testing:** hanya nomor yang didaftarkan yang dibalas, untuk mencoba tanpa menyentuh pelanggan lain.
+- **Coba lagi:** balasan yang gagal atau dilewati bisa ditulis ulang AI, ditunjukkan, lalu dikirim setelah disetujui. Paling lama 12 jam sejak pesannya, dan hanya kalau belum ada pesan yang lebih baru.
 - **Tidak dobel:** satu rombongan pesan dijawab sekali walau webhook-nya berulang atau server mulai ulang. Kiriman yang hasilnya tidak pasti tidak diulang.
 - Semua syarat dicek lagi tepat sebelum kirim. Draft kedaluwarsa setelah 12 jam.
 - Riwayat mencatat pesan, balasan, token, biaya, latency, dan error. Kotak **Coba** menunjukkan hasilnya tanpa mengirim apa pun.

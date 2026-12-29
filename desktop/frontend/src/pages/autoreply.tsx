@@ -16,6 +16,7 @@ import {
   type ReplyPause,
   type ReplyStatus,
   type ReplyTest,
+  type RetryPreview,
 } from "@/lib/api";
 import { chatHash } from "@/lib/chatlink";
 import { useGuard } from "@/lib/session";
@@ -59,6 +60,7 @@ export function AutoReplyPage({ onGo }: { onGo: (page: "ai" | "personas") => voi
   const [busy, setBusy] = useState(false);
   const [number, setNumber] = useState<ReplyNumber | null>(null);
   const [editing, setEditing] = useState<{ reply: AutoReply; body: string } | null>(null);
+  const [retry, setRetry] = useState<{ reply: AutoReply; preview: RetryPreview } | null>(null);
   const [confirm, setConfirm] = useState<{ change: ReplyChange; effects: string[] } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -115,6 +117,15 @@ export function AutoReplyPage({ onGo }: { onGo: (page: "ai" | "personas") => voi
     });
 
   if (!st || !personas || !providers) return <div className="p-4 text-ink-3">{error || "Memuat…"}</div>;
+  const retryable = (r: AutoReply) => (r.status === "handover" || r.status === "discarded") && Date.now() / 1000 - r.last_ts < 12 * 3600;
+  const tryAgain = (r: AutoReply) =>
+    run(async () => {
+      try {
+        setRetry({ reply: r, preview: await guard(api.RetryAutoReply(r.id, "")) });
+      } finally {
+        await refresh();
+      }
+    });
   const missing = providers.length === 0 ? "ai" : personas.length === 0 ? "personas" : null;
   const on = st.config.enabled;
   const running = st.numbers.some((n) => n.active);
@@ -154,6 +165,11 @@ export function AutoReplyPage({ onGo }: { onGo: (page: "ai" | "personas") => voi
                   {r.body && r.status === "handover" && (
                     <Button size="sm" disabled={busy} onClick={() => setEditing({ reply: r, body: r.body })}>
                       Pakai teks AI
+                    </Button>
+                  )}
+                  {!r.body && retryable(r) && (
+                    <Button size="sm" disabled={busy} onClick={() => void tryAgain(r)}>
+                      Coba lagi
                     </Button>
                   )}
                   <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(() => api.DiscardReply(r.id))}>
@@ -252,6 +268,7 @@ export function AutoReplyPage({ onGo }: { onGo: (page: "ai" | "personas") => voi
             )}
           </section>
 
+          <TestMode key={`tes/${st.config.test_mode}/${st.config.test_phones.join()}`} config={st.config} busy={busy} onSave={(c) => void apply(c)} />
           <Limits key={JSON.stringify(st.config)} config={st.config} busy={busy} onSave={(c) => void apply(c)} />
           <Paused list={st.paused} numbers={st.numbers} busy={busy} onResume={(p) => act(() => api.PauseAutoReply({ server: p.server, session: p.session, phone: p.contact || undefined, resume: true }))} />
           <TryBox numbers={st.numbers} personas={personas} />
@@ -286,6 +303,11 @@ export function AutoReplyPage({ onGo }: { onGo: (page: "ai" | "personas") => voi
                         {r.status === "sent" && r.sent_at ? <div className="text-sm text-ink-3">dalam {num(Math.max(0, r.sent_at - r.last_ts))} dtk</div> : null}
                         {r.reason && <div className="text-sm break-words text-ink-3">{r.reason}</div>}
                         {r.error && <div className="text-sm break-words text-danger">{r.error}</div>}
+                        {retryable(r) && (
+                          <Button size="sm" className="mt-1" disabled={busy} onClick={() => void tryAgain(r)}>
+                            Coba lagi
+                          </Button>
+                        )}
                       </td>
                       <td className="tabular py-2 pl-2 text-right text-sm text-ink-3">
                         {r.latency_ms > 0 || r.tokens_in > 0 ? (
@@ -356,6 +378,32 @@ export function AutoReplyPage({ onGo }: { onGo: (page: "ai" | "personas") => voi
               >
                 Kirim
               </Button>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
+      <Dialog open={!!retry} onOpenChange={(o) => !o && setRetry(null)}>
+        {retry && (
+          <DialogContent className="w-[520px]" title={`Coba lagi untuk ${who(retry.reply)}`} description={retry.preview.confirm_code ? "AI sudah menulis ulang. Belum dikirim." : "AI tetap tidak bisa menjawab. Balas lewat Chat."}>
+            <p className="mb-2 max-h-32 overflow-y-auto border-l-2 border-line-strong pl-2 break-words whitespace-pre-wrap text-ink-2">{retry.reply.incoming}</p>
+            {retry.preview.reply && <p className="break-words whitespace-pre-wrap">{retry.preview.reply}</p>}
+            {!retry.preview.confirm_code && <p className="text-warn">{retry.preview.error || retry.preview.result}</p>}
+            <div className="mt-3 flex justify-end gap-2">
+              <DialogClose asChild>
+                <Button>{retry.preview.confirm_code ? "Batal" : "Tutup"}</Button>
+              </DialogClose>
+              {retry.preview.confirm_code && (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    const { reply, preview } = retry;
+                    setRetry(null);
+                    void act(() => api.RetryAutoReply(reply.id, preview.confirm_code!).then(() => undefined));
+                  }}
+                >
+                  Kirim
+                </Button>
+              )}
             </div>
           </DialogContent>
         )}
@@ -506,6 +554,36 @@ function NumberDialog({ n, personas, onSave }: { n: ReplyNumber; personas: Perso
   );
 }
 
+function TestMode({ config, busy, onSave }: { config: ReplyConfig; busy: boolean; onSave: (c: Partial<ReplyConfig>) => void }) {
+  const [text, setText] = useState(config.test_phones.join("\n"));
+  const phones = text.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+  const dirty = phones.join() !== config.test_phones.join();
+  return (
+    <section className={cn("rounded-[7px] border p-4", config.test_mode ? "border-warn/40 bg-warn-soft/40" : "border-line")}>
+      <div className="flex items-start gap-4">
+        <div className="flex-1">
+          <h2 className="font-semibold">
+            Mode testing {config.test_mode && <span className="font-medium text-warn">· Menyala, pelanggan lain tidak dibalas</span>}
+          </h2>
+          <p className="max-w-[760px] text-sm text-ink-3">Hanya nomor di bawah yang dibalas, juga kalau bukan leads. STOP, jeda, dan batas balasan tetap berlaku.</p>
+        </div>
+        <Button variant={config.test_mode ? "danger-outline" : "secondary"} disabled={busy || (!config.test_mode && phones.length === 0)} onClick={() => onSave({ test_mode: !config.test_mode, test_phones: phones })}>
+          {config.test_mode ? "Matikan mode testing" : "Nyalakan mode testing"}
+        </Button>
+      </div>
+      <div className="mt-3 max-w-[360px]">
+        <Label htmlFor="ar-test">Nomor testing, satu per baris</Label>
+        <Textarea id="ar-test" rows={3} placeholder="0812xxxxxxxx" value={text} onChange={(e) => setText(e.target.value)} />
+      </div>
+      {dirty && (
+        <Button className="mt-2" variant="primary" disabled={busy} onClick={() => onSave({ test_phones: phones })}>
+          Simpan nomor testing
+        </Button>
+      )}
+    </section>
+  );
+}
+
 function Limits({ config, busy, onSave }: { config: ReplyConfig; busy: boolean; onSave: (c: Partial<ReplyConfig>) => void }) {
   const [c, setC] = useState(config);
   const dirty = JSON.stringify(c) !== JSON.stringify(config);
@@ -516,7 +594,7 @@ function Limits({ config, busy, onSave }: { config: ReplyConfig; busy: boolean; 
         <div>
           <Label htmlFor="ar-pause">Diam setelah CS membalas (jam)</Label>
           <Input id="ar-pause" type="number" min={0.5} max={720} step={0.5} value={c.human_pause_minutes / 60} onChange={(e) => setC({ ...c, human_pause_minutes: Math.round(Number(e.target.value) * 60) })} />
-          <p className="mt-1 text-sm text-ink-3">Berlaku per kontak, dihitung dari pesan CS terakhir. Auto kirim dan Auto follow up tidak dihitung.</p>
+          <p className="mt-1 text-sm text-ink-3">Berlaku per kontak, dihitung dari pesan CS terakhir. Template, Auto kirim, dan Auto follow up tidak dihitung.</p>
         </div>
         <div>
           <Label htmlFor="ar-hour">Maks balasan per kontak per jam</Label>

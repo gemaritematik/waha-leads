@@ -131,11 +131,26 @@ waiting -> writing -> ready -> sending -> sent
 | `auto_reply_seen` | ID pesan yang sudah masuk rombongan, supaya webhook berulang tidak dijawab dua kali |
 | `auto_reply_pauses` | Jeda per kontak atau per nomor |
 | `auto_reply_skips` | Alasan terakhir pesan satu kontak dilewati sebelum masuk antrean (tanpa isi pesan, disimpan 40 hari) |
+| `auto_reply_trace` | Tahapan tiap pesan: `webhook_received`, `lead_resolved`, `eligibility_checked`, `human_pause_checked`, `persona_loaded`, `ai_generated`, `response_validated`, `message_sent` (tanpa isi pesan, 40 hari; tidak dicatat selama auto balas mati) |
+| `auto_reply_resets` | Awal konteks untuk nomor testing |
+| `wa_lids` | Nomor di balik `@lid` yang sudah diketahui |
+| `machine_sends` | Asal tiap kiriman dari sistem ini, dicatat sebelum dikirim |
 | `webhook_seen` | Kapan webhook dan pesan pelanggan terakhir diterima tiap nomor, jumlah hari ini, dan error terakhir |
 
 Keputusan:
 
 - **Satu aturan penghalang.** `replyBlock` di `internal/store/autoreply.go` dipakai saat pesan masuk, sebelum bertanya ke AI, dan di perintah SQL yang mengambil giliran kirim (`ClaimSend`).
+- **Asal pesan keluar.** `messages.message_source` menentukan siapa yang dianggap mengambil alih:
+
+  | Asal | Contoh | Akibatnya |
+  | --- | --- | --- |
+  | `manual_cs` | Ditulis di dashboard atau lewat `send_message` | Auto balas diam |
+  | `external_manual` | Webhook WAHA dengan `source: app` (HP, WhatsApp Web) | Auto balas diam |
+  | `outbound_template` | Isinya template tersimpan, atau pesan yang disiapkan untuk leads itu | Tetap dibalas |
+  | `auto_send`, `auto_followup`, `ai_auto_reply` | Kiriman mesin | Tetap dibalas |
+  | `unknown` | Sistem lain lewat API WAHA, atau hanya terbaca dari riwayat | Tidak menjeda; balasannya ditinjau dulu |
+
+  Catatan kiriman sendiri menang atas laporan WAHA. `source` hanya dipercaya di webhook: di riwayat, WAHA mengisinya `app` untuk semua pesan.
 - **Gema kiriman sendiri.** Webhook WAHA bisa datang sebelum jawaban `sendText`. Isi balasan dan waktu kirimnya disimpan sebelum mengirim, jadi gemanya dikenali dari isinya, bukan hanya dari ID.
 - **Pesan baru membatalkan hasil lama.** `rev` naik tiap rombongannya berubah; hasil AI untuk `rev` lama dibuang.
 - **Pertanyaan tidak hilang.** Kalau dimatikan atau dijeda di tengah jalan, yang belum terkirim masuk daftar CS.

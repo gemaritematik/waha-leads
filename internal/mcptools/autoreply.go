@@ -91,7 +91,8 @@ func registerAutoReply(s *server.MCPServer, a *app.App) {
 
 	s.AddTool(mcp.NewTool("auto_reply_history",
 		mcp.WithDescription("Riwayat auto balas, terbaru dulu: pesan yang dijawab, isi balasan, hasilnya (sent terkirim, handover diserahkan ke CS, discarded tidak dibalas, "+
-			"uncertain tidak pasti) dengan alasannya, serta token, biaya USD, latency AI, dan error. cost_usd null = harga token belum diisi di dashboard."),
+			"uncertain tidak pasti) dengan alasannya, tahapannya (trace: webhook_received, lead_resolved, eligibility_checked, human_pause_checked, persona_loaded, ai_generated, response_validated, message_sent; "+
+			"hasil ok, skip, atau fail beserta sebabnya), serta token, biaya USD, latency AI, dan error. cost_usd null = harga token belum diisi di dashboard."),
 		mcp.WithNumber("lead_id", mcp.Description("Hanya satu leads.")),
 		mcp.WithString("server", mcp.Description("Hanya nomor di server ini.")),
 		mcp.WithString("session", mcp.Description("Hanya nomor (sesi) ini.")),
@@ -104,7 +105,7 @@ func registerAutoReply(s *server.MCPServer, a *app.App) {
 			limit = 20
 		}
 		acc := accountArg(req)
-		list, err := a.Store.ReplyHistory(ctx, store.ReplyFilter{Server: acc.Server, Session: acc.Session,
+		list, err := a.ReplyHistory(ctx, store.ReplyFilter{Server: acc.Server, Session: acc.Session,
 			LeadID: int64(max(req.GetInt("lead_id", 0), 0)), Before: int64(max(req.GetInt("before", 0), 0))}, limit)
 		if err != nil {
 			return errResult(err)
@@ -155,6 +156,8 @@ func registerAutoReplyActions(s *server.MCPServer, a *app.App) {
 		mcp.WithNumber("max_per_hour", mcp.Description("Umum: batas balasan otomatis per kontak per jam, pencegah bot saling membalas. Bawaan 10.")),
 		mcp.WithNumber("max_per_day", mcp.Description("Umum: batas balasan otomatis per kontak per 24 jam. Bawaan 30.")),
 		mcp.WithNumber("ai_per_day", mcp.Description("Umum: batas permintaan AI per hari untuk semua nomor. Bawaan 300.")),
+		mcp.WithBoolean("test_mode", mcp.Description("Umum: mode testing. true = hanya nomor di test_phones yang dibalas, juga kalau bukan leads; kontak lain dilewati. STOP, jeda, dan semua batas tetap berlaku.")),
+		mcp.WithArray("test_phones", mcp.Description("Umum: seluruh daftar nomor testing (menggantikan yang lama), maksimal 20. Hanya nomor yang disebut pemilik."), mcp.WithStringItems()),
 		optDryRun, code, mcp.WithDestructiveHintAnnotation(true),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var ch app.ReplyChange
@@ -173,6 +176,29 @@ func registerAutoReplyActions(s *server.MCPServer, a *app.App) {
 			if *f.dst = v; v != nil {
 				*f.count++
 			}
+		}
+		test, err := optArg[bool](req, "test_mode", "true atau false")
+		if err != nil {
+			return errResult(err)
+		}
+		phones, err := optArg[[]any](req, "test_phones", "daftar nomor")
+		if err != nil {
+			return errResult(err)
+		}
+		if ch.TestMode = test; test != nil {
+			general++
+		}
+		if phones != nil {
+			list := []string{}
+			for _, p := range *phones {
+				s, ok := p.(string)
+				if !ok {
+					return errResult(errors.New("test_phones harus berupa daftar teks, mis. [\"628123456789\"]"))
+				}
+				list = append(list, s)
+			}
+			ch.TestPhones = &list
+			general++
 		}
 		if v := strings.TrimSpace(req.GetString("persona", "")); v != "" {
 			id, err := findPersona(ctx, a, v)
@@ -289,5 +315,39 @@ func registerAutoReplyActions(s *server.MCPServer, a *app.App) {
 			return errResult(err)
 		}
 		return structured(res)
+	})
+
+	s.AddTool(mcp.NewTool("retry_auto_reply",
+		mcp.WithDescription("Coba lagi satu balasan yang gagal, diserahkan ke CS, atau tidak dibalas (reply_id dari auto_reply_history atau auto_reply_status), dua langkah. "+
+			"Tanpa confirm_code: AI menulis ulang dan teksnya ditunjukkan, belum dikirim. Setelah pemilik setuju, panggil lagi dengan confirm_code: teks itu persis dikirim, sekali. "+
+			"Ditolak kalau hasil kirimnya tidak pasti, kontak sudah STOP, CS mengambil alih, ada pesan yang lebih baru, atau sudah lebih dari 12 jam."+onlyOnRequest),
+		mcp.WithNumber("reply_id", mcp.Required(), mcp.Description("ID balasan.")), code, mcp.WithDestructiveHintAnnotation(true),
+	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		id, err := optInt(req, "reply_id")
+		if err == nil && (id == nil || *id <= 0) {
+			err = errors.New("reply_id wajib diisi; lihat auto_reply_history")
+		}
+		if err != nil {
+			return errResult(err)
+		}
+		out, err := a.RetryReply(ctx, int64(*id), strings.TrimSpace(req.GetString("confirm_code", "")))
+		if err != nil {
+			return errResult(err)
+		}
+		return structured(out)
+	})
+
+	s.AddTool(mcp.NewTool("reset_test_context",
+		mcp.WithDescription("Mulai ulang percakapan satu nomor testing: AI tidak membaca pesan dan ingatan sebelum ini, dan jeda karena CS membalas berakhir. "+
+			"Tidak menghapus riwayat, permintaan berhenti (STOP), atau batas pengiriman, dan tidak mengirim pesan. Hanya untuk nomor di test_phones selama test_mode menyala."+onlyOnRequest),
+		mcp.WithString("phone", mcp.Required(), mcp.Description("Nomor testing.")),
+		optServer, mcp.WithString("session", mcp.Description("Nomor WhatsApp kita. Kosong = nomor yang memegang kontak itu.")),
+		mcp.WithDestructiveHintAnnotation(false),
+	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		out, err := a.ResetTestContext(ctx, req.GetString("server", ""), req.GetString("session", ""), req.GetString("phone", ""))
+		if err != nil {
+			return errResult(err)
+		}
+		return structured(out)
 	})
 }

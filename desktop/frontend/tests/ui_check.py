@@ -403,7 +403,23 @@ def main() -> int:
             page.get_by_role("button", name="Coba", exact=True).click()
             expect(page.locator("[data-try-result]")).to_contain_text("diserahkan ke CS")
 
-        check("auto balas: daftar CS, draft, konfirmasi otomatis, jeda, coba", auto_reply)
+            # Mode testing: menambah nomor saat otomatis menyala minta persetujuan.
+            tes = page.get_by_role("button", name="Nyalakan mode testing")
+            expect(tes).to_be_disabled()
+            page.fill("#ar-test", "6281200000099")
+            tes.click()
+            dlg.get_by_role("button", name="Batal").click()
+            expect(tes).to_be_visible()
+            tes.click()
+            dlg.get_by_role("button", name="Aktifkan").click()
+            expect(page.get_by_text("Menyala, pelanggan lain tidak dibalas")).to_be_visible()
+            # Coba lagi: teksnya ditunjukkan dulu, baru dikirim.
+            page.locator("tbody tr").filter(has_text="gurunya siapa saja?").get_by_role("button", name="Coba lagi").click()
+            expect(dlg.get_by_text("Belum dikirim")).to_be_visible()
+            dlg.get_by_role("button", name="Kirim").click()
+            expect(page.locator("tbody tr").filter(has_text="gurunya siapa saja?")).to_contain_text("Terkirim")
+
+        check("auto balas: daftar CS, draft, konfirmasi otomatis, jeda, coba, mode testing, coba lagi", auto_reply)
 
         def chat_reply_toggle():
             page.locator("aside nav").get_by_text("Chat", exact=True).click()

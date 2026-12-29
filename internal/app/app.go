@@ -53,6 +53,7 @@ type App struct {
 	// Auto balas: replyMu menjaga perubahan pengaturan dan kode konfirmasinya.
 	replyMu    sync.Mutex
 	replyCodes map[string]pendingReplyChange
+	retries    map[string]pendingRetry
 
 	// Monitoring: kapan server menyala dan denyut proses latar.
 	started time.Time
@@ -310,15 +311,17 @@ type pendingSend struct {
 	// Auto: pratinjau ini dibuat auto kirim, bukan orang. Dipakai supaya
 	// statistik tidak menghitungnya dua kali sebagai kiriman manual.
 	Auto bool
+	// Source: asal pesannya (store.SourceManualCS dst.).
+	Source string
 	// File: lampiran; Text jadi caption. nil = pesan teks biasa.
 	File *pendingFile
 }
 
-// markAutoSend menandai pratinjau sebagai milik auto kirim.
-func (a *App) markAutoSend(code string) {
+// markAutoSend menandai pratinjau sebagai kiriman mesin.
+func (a *App) markAutoSend(code, source string) {
 	a.mu.Lock()
 	if p, ok := a.pending[code]; ok {
-		p.Auto = true
+		p.Auto, p.Source = true, source
 		a.pending[code] = p
 	}
 	a.mu.Unlock()
@@ -452,10 +455,40 @@ func (a *App) ConfirmSend(ctx context.Context, code string) (*waha.Message, *pen
 	if err != nil {
 		return nil, nil, err
 	}
+	// Asalnya dicatat sebelum dikirim, supaya auto balas bisa membedakan CS yang
+	// mengambil alih dari template dan kiriman mesin.
+	contact := phone.FromChatID(p.ChatID)
+	if p.Source == "" {
+		p.Source = store.SourceManualCS
+		if ok, err := a.Store.IsTemplate(ctx, contact, p.Text); err != nil {
+			return nil, nil, err
+		} else if ok {
+			p.Source = store.SourceTemplate
+		}
+	}
+	mark, err := a.Store.StartSend(ctx, p.Server, p.Session, contact, p.Text, p.Source, a.now())
+	if err != nil {
+		return nil, nil, err
+	}
+	// Kalau hasilnya tidak pasti, catatannya dibiarkan: pesannya mungkin sampai.
+	marked := func(msg *waha.Message, err error) {
+		id := ""
+		if err == nil {
+			id = msg.ID
+		}
+		if err == nil && id == "" || err != nil && waha.MaybeSent(err) {
+			return
+		}
+		if merr := a.Store.EndSend(context.WithoutCancel(ctx), mark, id); merr != nil {
+			slog.Warn("asal kiriman gagal dilengkapi", "error", merr)
+		}
+	}
 	var msg *waha.Message
 	var keepErr error
 	if p.File != nil {
-		if msg, err = a.sendPendingFile(ctx, c, p); err != nil {
+		msg, err = a.sendPendingFile(ctx, c, p)
+		marked(msg, err)
+		if err != nil {
 			return nil, nil, sendFileError(err)
 		}
 		// Sudah terkirim: pencatatan tidak boleh batal karena browser ditutup.
@@ -465,23 +498,8 @@ func (a *App) ConfirmSend(ctx context.Context, code string) (*waha.Message, *pen
 		}
 		keepErr = a.keepFile(ctx, p, msg)
 	} else {
-		var machine int64
-		if p.Auto {
-			// Supaya auto balas tidak mengiranya CS yang mengambil alih.
-			if machine, err = a.Store.StartMachineSend(ctx, p.Server, p.Session, p.Text, a.now()); err != nil {
-				return nil, nil, err
-			}
-		}
 		msg, err = c.SendText(ctx, p.Session, p.ChatID, p.Text)
-		if p.Auto && (err == nil && msg.ID != "" || err != nil && !waha.MaybeSent(err)) {
-			id := ""
-			if err == nil {
-				id = msg.ID
-			}
-			if merr := a.Store.EndMachineSend(context.WithoutCancel(ctx), machine, id); merr != nil {
-				slog.Warn("kiriman otomatis gagal dicatat", "error", merr)
-			}
-		}
+		marked(msg, err)
 		if err != nil {
 			if waha.MaybeSent(err) {
 				err = &maybeSentError{err}
@@ -490,7 +508,7 @@ func (a *App) ConfirmSend(ctx context.Context, code string) (*waha.Message, *pen
 		}
 	}
 	a.recordSent(ctx, p, msg)
-	a.humanReplied(ctx, msg.ID, store.Message{Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: a.now().Unix()}, phone.FromChatID(p.ChatID))
+	a.humanReplied(ctx, msg.ID, store.Message{Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: a.now().Unix(), Source: p.Source}, phone.FromChatID(p.ChatID))
 	if !p.Auto {
 		// Kiriman auto dicatat di autoSendOne, lengkap dengan alasan gagalnya.
 		a.logSend(ctx, store.Event{Source: store.SourceManual, OK: true,
@@ -525,7 +543,7 @@ func (a *App) recordSent(ctx context.Context, p pendingSend, msg *waha.Message) 
 		id = "lokal-" + code
 	}
 	_, err := a.Store.RecordMessage(ctx, id, phone.FromChatID(p.ChatID), store.Message{
-		Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: ts,
+		Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: ts, Source: p.Source,
 	})
 	if err != nil {
 		slog.Warn("gagal mencatat pesan keluar", "error", err)
@@ -677,6 +695,9 @@ func (a *App) handleEvent(ctx context.Context, server string, ev waha.Event) (cu
 		return customer, err
 	}
 	rec := store.Message{Server: server, Session: ev.Session, ChatID: chatID, FromMe: m.FromMe, Body: m.Body, TS: ts}
+	if m.FromMe && m.Source == "app" {
+		rec.Source = store.SourceExternal
+	}
 	lead, err := a.Store.RecordMessage(ctx, m.ID, num, rec)
 	if err != nil {
 		return customer, err

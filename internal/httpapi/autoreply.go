@@ -105,6 +105,22 @@ func registerAutoReply(mux *http.ServeMux, a *app.App, adminOnly func(http.Handl
 		out, err := a.TestReply(r.Context(), in)
 		reply(w, out, err)
 	}))
+	// Coba lagi: tanpa kode = pratinjau, dengan kode = kirim teks itu.
+	mux.Handle("POST /api/autoreply/{id}/retry", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			badRequest(w, "id tidak valid")
+			return
+		}
+		var in struct {
+			Code string `json:"confirm_code"`
+		}
+		if r.ContentLength != 0 && !decode(w, r, &in) {
+			return
+		}
+		out, err := a.RetryReply(r.Context(), id, in.Code)
+		reply(w, out, err)
+	}))
 	draft := func(act func(r *http.Request, id int64, body string) error) http.Handler {
 		return adminOnly(func(w http.ResponseWriter, r *http.Request) {
 			id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

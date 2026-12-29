@@ -661,6 +661,9 @@ export interface ReplyConfig {
   max_per_hour: number;
   max_per_day: number;
   ai_per_day: number;
+  /** Hanya test_phones yang dibalas, juga kalau bukan leads. */
+  test_mode: boolean;
+  test_phones: string[];
 }
 
 export interface ReplyNumber {
@@ -757,6 +760,16 @@ export interface ReplyTest {
   tokens_in: number;
   tokens_out: number;
   latency_ms: number;
+}
+
+export interface RetryPreview {
+  reply_id: number;
+  queued: boolean;
+  reply?: string;
+  /** "siap", atau alasan AI tetap tidak bisa menjawab. */
+  result: string;
+  error?: string;
+  confirm_code?: string;
 }
 
 export interface ChatReplyState {
@@ -870,6 +883,8 @@ export interface Api {
   /** Buang draft, atau tandai yang perlu dijawab CS sudah selesai. */
   DiscardReply(id: number): Promise<void>;
   /** before 0 = terbaru; selain itu id terakhir dari halaman sebelumnya. */
+  /** Tanpa kode: AI menulis ulang, belum dikirim. Dengan kode: teks itu dikirim. */
+  RetryAutoReply(id: number, code: string): Promise<RetryPreview>;
   AutoReplyHistory(before: number): Promise<{ entries: AutoReply[] }>;
   /** Simulasi; tidak mengirim dan tidak menyimpan. */
   TestAutoReply(input: { message: string; server: string; session: string; persona_id: number }): Promise<ReplyTest>;

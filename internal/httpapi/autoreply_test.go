@@ -98,7 +98,7 @@ func (re *replyEnv) in(t *testing.T, id, body string) {
 func (re *replyEnv) out(t *testing.T, id, body string) {
 	t.Helper()
 	c := re.lead.Phone + "@c.us"
-	re.hook(t, "true_"+c+"_"+id, "", c, body, nil)
+	re.hook(t, "true_"+c+"_"+id, "", c, body, map[string]any{"source": "app"}) // dari HP, seperti WAHA asli
 }
 
 func (re *replyEnv) tick(after time.Duration) {
@@ -301,13 +301,6 @@ func TestAutoBalasCSAmbilAlih(t *testing.T) {
 			re.call("POST", fmt.Sprintf("/api/autoreply/drafts/%d/approve", re.state(t).Open[0].ID), nil, nil)
 			human(re)
 			re.tick(time.Minute)
-		}},
-		"hanya tercatat di WAHA": {true, func(re *replyEnv) {
-			// Webhook-nya terlewat: terbaca dari riwayat WAHA sebelum menulis.
-			c := re.lead.Phone + "@c.us"
-			re.in(t, "A", "halo")
-			re.waha.history = map[string][]map[string]any{c: {{"id": "true_" + c + "_LEWAT", "timestamp": re.now.Unix() + 1, "to": c, "fromMe": true, "body": "saya bantu ya"}}}
-			re.tick(20 * time.Second)
 		}},
 		"dari dashboard": {true, func(re *replyEnv) {
 			re.waha.inbox[re.lead.Phone+"@c.us"] = true

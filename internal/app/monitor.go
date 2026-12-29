@@ -258,6 +258,8 @@ type ReplyNumberHealth struct {
 type ReplyHealth struct {
 	Health
 	AI *AIState `json:"ai"`
+	// TestMode: hanya nomor testing yang dibalas.
+	TestMode bool `json:"test_mode"`
 	// LastReply: balasan AI terakhir yang terkirim, dan yang tanpa ditinjau.
 	LastReply     string              `json:"last_reply_at"`
 	LastAutoReply string              `json:"last_automatic_reply_at"`
@@ -360,7 +362,7 @@ func (a *App) replyHealth(ctx context.Context, st *ReplyStatus, acc store.Accoun
 		return nil, err
 	}
 	out.LastReply, out.LastAutoReply = at(last), at(lastAuto)
-	out.Enabled, out.Running, out.Problems = st.Config.Enabled, running, shared
+	out.Enabled, out.Running, out.Problems, out.TestMode = st.Config.Enabled, running, shared, st.Config.TestMode
 	if st.Config.Enabled && on == 0 {
 		out.Problems = append(out.Problems, "Saklar umum menyala, tapi belum ada nomor yang dinyalakan.")
 	} else if on > 0 && good < on {
@@ -690,6 +692,7 @@ type LeadReplyState struct {
 	WouldReply  bool     `json:"would_reply_now"`
 	Mode        string   `json:"mode"` // draft atau otomatis
 	Reasons     []string `json:"reasons"`
+	Note        string   `json:"note,omitempty"`
 	Paused      bool     `json:"paused"`
 	PausedUntil string   `json:"paused_until,omitempty"` // kosong saat Paused = sampai dilanjutkan
 	PauseReason string   `json:"pause_reason,omitempty"`
@@ -700,6 +703,14 @@ type LeadReplyState struct {
 	// yang dilewati.
 	Last     *LeadReply `json:"last"`
 	LastSkip *LeadSkip  `json:"last_skipped"`
+	// LastOutSource: siapa yang menulis pesan terakhir kita (manual_cs,
+	// outbound_template, auto_send, auto_followup, ai_auto_reply,
+	// external_manual, unknown).
+	LastOutSource string `json:"last_our_message_source,omitempty"`
+	// TestContact: nomor testing. ContextSince: AI hanya membaca pesan setelah ini.
+	TestContact  bool          `json:"test_contact"`
+	ContextSince string        `json:"context_since,omitempty"`
+	Trace        []store.Trace `json:"trace"`
 }
 
 type LeadReply struct {
@@ -800,7 +811,7 @@ func (a *App) LeadAIStatus(ctx context.Context, l *store.Lead) (*LeadAIStatus, e
 }
 
 func (a *App) leadReplyState(ctx context.Context, l *store.Lead) (*LeadReplyState, error) {
-	out := &LeadReplyState{Mode: "draft", Reasons: []string{}, NumberState: StateDisabled}
+	out := &LeadReplyState{Mode: "draft", Reasons: []string{}, NumberState: StateDisabled, Trace: []store.Trace{}}
 	if l.WASession == "" {
 		out.Reasons = append(out.Reasons, "Leads ini belum dipegang nomor WhatsApp mana pun.")
 		return out, nil
@@ -845,6 +856,34 @@ func (a *App) leadReplyState(ctx context.Context, l *store.Lead) (*LeadReplyStat
 		}
 	}
 	out.WouldReply = len(out.Reasons) == 0
+	if out.WouldReply && out.Mode == "otomatis" {
+		unknown, err := a.Store.ReplyUnknownSender(ctx, acc.Server, acc.Session, l, a.now())
+		if err != nil {
+			return nil, err
+		}
+		if unknown {
+			out.Mode, out.Note = "draft", store.ReplyUnknown
+		}
+	}
+	msgs, err := a.Store.LeadMessages(ctx, l.ID, 30)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range msgs {
+		if m.FromMe {
+			out.LastOutSource = m.Source
+		}
+	}
+	if out.TestContact = st.Config.testing(l.Phone); out.TestContact {
+		since, err := a.Store.ReplyContextSince(ctx, acc.Server, acc.Session, l.Phone)
+		if err != nil {
+			return nil, err
+		}
+		out.ContextSince = at(since)
+	}
+	if out.Trace, err = a.Store.ContactTrace(ctx, acc.Server, acc.Session, l.Phone, 24); err != nil {
+		return nil, err
+	}
 	last, err := a.Store.LastReplyTo(ctx, acc.Server, acc.Session, l.Phone)
 	if err != nil {
 		return nil, err

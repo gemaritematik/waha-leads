@@ -208,11 +208,13 @@ type replyDecision struct {
 	Reason string
 	Body   string
 	Err    string
+	Asked  bool // AI sempat ditanya
 }
 
 // composeReply meminta AI menulis balasan untuk pesan kontak sejak since. AI
-// yang gagal atau tidak tahu jawabannya selalu berakhir di CS.
-func (a *App) composeReply(ctx context.Context, call aiCall, prov *store.AIProvider, p *store.Persona, l *store.Lead, msgs []store.Message, since int64) (*replyDecision, error) {
+// yang gagal atau tidak tahu jawabannya selalu berakhir di CS. noMemory: jangan
+// pakai ingatan tentang leads-nya.
+func (a *App) composeReply(ctx context.Context, call aiCall, prov *store.AIProvider, p *store.Persona, l *store.Lead, msgs []store.Message, since int64, noMemory bool) (*replyDecision, error) {
 	bodies := []string{}
 	for _, m := range msgs {
 		if !m.FromMe && m.TS >= since {
@@ -230,7 +232,7 @@ func (a *App) composeReply(ctx context.Context, call aiCall, prov *store.AIProvi
 		return &replyDecision{Status: store.ReplyHandover, Reason: "Kontak mengirim lampiran, AI tidak bisa melihatnya."}, nil
 	}
 	var mem *store.Insight
-	if l.ID > 0 {
+	if l.ID > 0 && !noMemory {
 		var err error
 		if mem, err = a.Store.GetInsight(ctx, l.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, err
@@ -261,7 +263,7 @@ func (a *App) composeReply(ctx context.Context, call aiCall, prov *store.AIProvi
 			return fail(fmt.Errorf("jawaban AI tidak bisa dibaca: %w", err))
 		}
 	}
-	d := &replyDecision{Status: store.ReplyReady, Body: *r.Reply}
+	d := &replyDecision{Status: store.ReplyReady, Body: *r.Reply, Asked: true}
 	known := p.Instructions + "\n" + p.Facts
 	for _, m := range msgs {
 		if m.FromMe {
@@ -271,7 +273,7 @@ func (a *App) composeReply(ctx context.Context, call aiCall, prov *store.AIProvi
 	warn := draftWarning(d.Body, known)
 	switch {
 	case *r.Automated:
-		return &replyDecision{Status: store.ReplyDiscarded, Reason: "AI menilai pesannya balasan otomatis."}, nil
+		return &replyDecision{Status: store.ReplyDiscarded, Reason: "AI menilai pesannya balasan otomatis.", Asked: true}, nil
 	case *r.NeedsHuman:
 		d.Status, d.Reason = store.ReplyHandover, r.HumanReason
 		if d.Reason == "" {
@@ -307,15 +309,37 @@ func (a *App) moveReply(ctx context.Context, j *store.Reply, to, reason string) 
 	}
 }
 
+// trace mencatat satu tahap. Jangan masukkan isi pesan.
+func (a *App) trace(ctx context.Context, j *store.Reply, stage, result, reason string) {
+	err := a.Store.AddTrace(context.WithoutCancel(ctx), j.Server, j.Session, j.Contact, store.Trace{ReplyID: j.ID, Stage: stage, Result: result, Reason: short(reason, 300), TS: a.now().Unix()})
+	if err != nil {
+		slog.Warn("jejak auto balas gagal dicatat", "balasan", j.ID, "error", err)
+	}
+}
+
 // stopReply mengakhiri balasan yang terhalang. Yang bukan keputusan kontak atau
 // CS diserahkan ke CS supaya pertanyaannya tidak hilang.
 func (a *App) stopReply(ctx context.Context, j *store.Reply, why string) {
+	drop := (why == "bukan_leads" || why == "mode_tes") && j.Status == store.ReplyWriting
+	if !drop {
+		a.trace(ctx, j, store.StageOf(why), store.TraceSkip, store.ReplyBlocks[why])
+	}
 	switch why {
-	case "bukan_leads":
-		if j.Status == store.ReplyWriting {
+	case "bukan_leads", "mode_tes":
+		if drop {
+			// Isinya tidak disimpan; yang tersisa hanya alasannya.
 			if err := a.Store.DropReply(ctx, j.ID); err != nil {
 				slog.Error("auto balas gagal dihapus", "balasan", j.ID, "error", err)
 			}
+			err := errors.Join(a.Store.SkipReply(ctx, j.Server, j.Session, j.Contact, why, a.now()),
+				a.Store.AddTrace(ctx, j.Server, j.Session, j.Contact, store.Trace{Stage: store.StageOf(why), Result: store.TraceSkip, Reason: store.ReplyBlocks[why], TS: a.now().Unix()}))
+			if err != nil {
+				slog.Error("alasan auto balas gagal dicatat", "error", err)
+			}
+			return
+		}
+		if why == "mode_tes" {
+			a.moveReply(ctx, j, store.ReplyHandover, store.ReplyBlocks[why])
 			return
 		}
 		fallthrough
@@ -346,7 +370,7 @@ func (a *App) replyUnable(ctx context.Context, n *store.ReplyNumber, contact str
 }
 
 // resolveContact mencari nomor di balik @lid. false = belum bisa dilanjutkan.
-func (a *App) resolveContact(ctx context.Context, j *store.Reply, n *store.ReplyNumber) bool {
+func (a *App) resolveContact(ctx context.Context, cfg ReplyConfig, j *store.Reply, n *store.ReplyNumber) bool {
 	_, c, err := a.Client(j.Server)
 	if err != nil {
 		a.moveReply(ctx, j, store.ReplyHandover, err.Error())
@@ -359,22 +383,17 @@ func (a *App) resolveContact(ctx context.Context, j *store.Reply, n *store.Reply
 			if err := a.Store.RequeueReply(ctx, j, a.now().Add(15*time.Second)); err != nil {
 				slog.Error("auto balas gagal dijadwalkan ulang", "balasan", j.ID, "error", err)
 			}
-		case n.Audience == store.AudienceAll:
+		case n.Audience == store.AudienceAll && !cfg.TestMode:
+			a.trace(ctx, j, store.StageLead, store.TraceFail, "Nomor kontak disembunyikan WhatsApp.")
 			a.moveReply(ctx, j, store.ReplyHandover, "Nomor kontak disembunyikan WhatsApp, jadi permintaan berhentinya tidak bisa dicek.")
 		default:
 			a.stopReply(ctx, j, "bukan_leads")
 		}
 		return false
 	}
-	// Pesannya tercatat tanpa leads: sambungkan. Permintaan berhenti di dalamnya ikut tercatat.
-	msgs, err := a.Store.ChatMessages(ctx, j.Server, j.Session, j.ChatID)
-	if err != nil {
-		return false
-	}
-	for id, m := range msgs {
-		if _, err := a.Store.RecordMessage(ctx, id, num, m); err != nil {
-			slog.Error("pesan @lid gagal disambungkan", "error", err)
-		}
+	// Nomornya bisa sudah diketahui sebelum pesan ini tercatat, jadi disambungkan lagi.
+	if err := a.linkLID(ctx, j.Server, j.Session, j.ChatID, num); err != nil {
+		slog.Error("pesan @lid gagal disambungkan", "error", err)
 	}
 	if l, err := a.Store.GetLeadByPhone(ctx, num); err == nil {
 		j.LeadID = l.ID
@@ -384,6 +403,9 @@ func (a *App) resolveContact(ctx context.Context, j *store.Reply, n *store.Reply
 		slog.Error("nomor auto balas gagal dicatat", "balasan", j.ID, "error", err)
 	}
 	j.Contact = num
+	if ok && err == nil {
+		a.trace(ctx, j, store.StageLead, store.TraceOK, "")
+	}
 	return ok && err == nil
 }
 
@@ -396,12 +418,17 @@ func (a *App) writeReply(ctx context.Context, cfg ReplyConfig) bool {
 		}
 		return false
 	}
-	human := func(reason string) bool { a.moveReply(ctx, j, store.ReplyHandover, reason); return true }
+	stage := store.StageEligible // tahap yang sedang dikerjakan
+	human := func(reason string) bool {
+		a.trace(ctx, j, stage, store.TraceFail, reason)
+		a.moveReply(ctx, j, store.ReplyHandover, reason)
+		return true
+	}
 	n, err := a.replyNumber(ctx, j.Server, j.Session)
 	if err != nil {
 		return human(store.ReplyBlocks["nomor_mati"])
 	}
-	if strings.Contains(j.Contact, "@") && !a.resolveContact(ctx, j, n) {
+	if strings.Contains(j.Contact, "@") && !a.resolveContact(ctx, cfg, j, n) {
 		return true
 	}
 	blocked := func() bool {
@@ -424,6 +451,7 @@ func (a *App) writeReply(ctx context.Context, cfg ReplyConfig) bool {
 		return human("Terlambat: pesannya sudah lebih dari 30 menit.")
 	}
 	if why, own := a.replyUnable(ctx, n, j.Contact); own {
+		a.trace(ctx, j, stage, store.TraceSkip, why)
 		a.moveReply(ctx, j, store.ReplyDiscarded, why)
 		return true
 	} else if why != "" {
@@ -463,15 +491,20 @@ func (a *App) writeReply(ctx context.Context, cfg ReplyConfig) bool {
 	if blocked() {
 		return true
 	}
+	a.trace(ctx, j, store.StageEligible, store.TraceOK, "")
+	a.trace(ctx, j, store.StageHuman, store.TraceOK, "")
+	stage = store.StagePersona
 	persona, err := a.Store.GetPersona(ctx, n.PersonaID)
 	if err != nil {
 		return human("Persona nomor ini tidak ditemukan.")
 	}
+	a.trace(ctx, j, stage, store.TraceOK, persona.Name)
+	stage = store.StageAI
 	prov, err := a.Store.MainAIProvider(ctx)
 	if err != nil {
 		return human("Belum ada penyedia AI utama.")
 	}
-	msgs, err := a.Store.LeadMessages(ctx, l.ID, 30)
+	msgs, fresh, err := a.replyContext(ctx, cfg, j, l.ID)
 	if err != nil {
 		return human("Riwayat chat tidak terbaca.")
 	}
@@ -480,7 +513,7 @@ func (a *App) writeReply(ctx context.Context, cfg ReplyConfig) bool {
 			slog.Error("pemakaian auto balas gagal dicatat", "error", err)
 		}
 	}
-	d, err := a.composeReply(ctx, aiCall{Purpose: usageReply, Track: track}, prov, persona, l, msgs, j.FirstTS)
+	d, err := a.composeReply(ctx, aiCall{Purpose: usageReply, Track: track}, prov, persona, l, msgs, j.FirstTS, fresh)
 	if ctx.Err() != nil {
 		return false // tetap "writing"; diantrekan lagi saat server menyala
 	}
@@ -488,10 +521,42 @@ func (a *App) writeReply(ctx context.Context, cfg ReplyConfig) bool {
 		return human("Balasan gagal disiapkan: " + err.Error())
 	}
 	j.Body, j.Persona, j.Provider, j.Model, j.Error = d.Body, persona.Name, prov.Name, prov.Model, d.Err
+	a.traceDecision(ctx, j, d, prov)
 	if _, err := a.Store.FinishWrite(ctx, j, d.Status, d.Reason, a.now()); err != nil {
 		slog.Error("hasil auto balas gagal disimpan", "balasan", j.ID, "error", err)
 	}
 	return true
+}
+
+// replyContext: pesan yang dibaca AI. fresh = konteks testing baru saja direset,
+// jadi ingatan tentang leads-nya juga tidak dipakai.
+func (a *App) replyContext(ctx context.Context, cfg ReplyConfig, j *store.Reply, leadID int64) (msgs []store.Message, fresh bool, err error) {
+	if msgs, err = a.Store.LeadMessages(ctx, leadID, 30); err != nil || !cfg.testing(j.Contact) {
+		return msgs, false, err
+	}
+	since, err := a.Store.ReplyContextSince(ctx, j.Server, j.Session, j.Contact)
+	if err != nil || since == 0 {
+		return msgs, false, err
+	}
+	return slices.DeleteFunc(msgs, func(m store.Message) bool { return m.TS <= since && m.TS < j.FirstTS }), true, nil
+}
+
+// traceDecision mencatat hasil AI dan pemeriksaannya.
+func (a *App) traceDecision(ctx context.Context, j *store.Reply, d *replyDecision, prov *store.AIProvider) {
+	switch {
+	case d.Err != "":
+		a.trace(ctx, j, store.StageAI, store.TraceFail, d.Err)
+		return
+	case !d.Asked:
+		a.trace(ctx, j, store.StageAI, store.TraceSkip, d.Reason)
+		return
+	}
+	a.trace(ctx, j, store.StageAI, store.TraceOK, prov.Name+" · "+prov.Model)
+	if d.Status == store.ReplyReady {
+		a.trace(ctx, j, store.StageValidated, store.TraceOK, "")
+	} else {
+		a.trace(ctx, j, store.StageValidated, store.TraceSkip, d.Reason)
+	}
 }
 
 func (a *App) syncReplyChat(ctx context.Context, j *store.Reply, l *store.Lead) {
@@ -534,11 +599,13 @@ func (a *App) sendReply(ctx context.Context, j *store.Reply) bool {
 		why = "" // sudah disetujui orang
 	}
 	if own || why != "" {
+		a.trace(ctx, j, store.StageEligible, store.TraceFail, why)
 		a.moveReply(ctx, j, store.ReplyHandover, why)
 		return true
 	}
 	_, c, err := a.Client(j.Server)
 	if err != nil {
+		a.trace(ctx, j, store.StageSent, store.TraceFail, err.Error())
 		a.moveReply(ctx, j, store.ReplyHandover, err.Error())
 		return true
 	}
@@ -561,7 +628,7 @@ func (a *App) sendReply(ctx context.Context, j *store.Reply) bool {
 	if err != nil {
 		return true
 	}
-	p := pendingSend{Server: cur.Server, Session: cur.Session, ChatID: cur.ChatID, Text: cur.Body, Auto: true}
+	p := pendingSend{Server: cur.Server, Session: cur.Session, ChatID: cur.ChatID, Text: cur.Body, Auto: true, Source: store.SourceAIReply}
 	msg, err := c.SendText(ctx, p.Session, p.ChatID, p.Text)
 	// Hasilnya tetap dicatat walau server sedang dimatikan.
 	ctx = context.WithoutCancel(ctx)
@@ -580,6 +647,12 @@ func (a *App) sendReply(ctx context.Context, j *store.Reply) bool {
 	}
 	if ferr := a.Store.FinishSend(ctx, cur.ID, to, reason, errText, id, a.now()); ferr != nil {
 		slog.Error("hasil kirim auto balas gagal dicatat", "balasan", cur.ID, "error", ferr)
+	}
+	switch to {
+	case store.ReplySent:
+		a.trace(ctx, cur, store.StageSent, store.TraceOK, "")
+	default:
+		a.trace(ctx, cur, store.StageSent, store.TraceFail, reason)
 	}
 	a.logSend(ctx, ev)
 	if to != store.ReplyHandover {
