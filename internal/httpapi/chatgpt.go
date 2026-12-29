@@ -27,7 +27,7 @@ func NewChatGPT(ctx context.Context, a *app.App) *chatgpt.Module {
 			"Membaca chat WhatsApp dan data leads di semua nomor yang tersambung.",
 			"Menambah dan mengubah data leads, serta menambah file siap kirim.",
 			"Mengirim pesan WhatsApp atas nama Anda. ChatGPT diminta menunjukkan pratinjau dan menunggu persetujuan Anda, tetapi server tidak bisa memastikannya: jangan matikan konfirmasi tool di ChatGPT.",
-			"Menambah, menyalakan, me-restart, dan menghapus nomor WhatsApp.",
+			"Menambah, menyalakan, me-restart, dan menghapus nomor WhatsApp, serta mengatur penyimpanan chatnya.",
 		},
 		DB:    a.Store.DB(),
 		Users: adminUser{a.Cfg},
