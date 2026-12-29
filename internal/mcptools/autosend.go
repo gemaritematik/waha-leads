@@ -56,7 +56,7 @@ func registerAutoSendDaily(s *server.MCPServer, a *app.App) {
 	})
 
 	s.AddTool(mcp.NewTool("list_templates",
-		mcp.WithDescription("Daftar template pesan WhatsApp (hanya baca; template diubah dari dashboard). Isian otomatis: {nama}, {kategori}, {alamat}, {nomor} diisi dari data leads."),
+		mcp.WithDescription("Daftar template pesan WhatsApp (hanya baca; di ChatGPT dan server admin, template disimpan dengan save_template). Isian otomatis: {nama}, {kategori}, {alamat}, {nomor} diisi dari data leads."),
 		mcp.WithReadOnlyHintAnnotation(true),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		list, err := a.Store.ListTemplates(ctx)

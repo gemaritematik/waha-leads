@@ -79,6 +79,7 @@ func NewServer(a *app.App, admin bool) *server.MCPServer {
 	if admin {
 		registerAdmin(s, a)
 		registerAISettings(s, a)
+		registerSaveTemplate(s, a)
 		registerInsightActions(s, a)
 		registerAutoReplyActions(s, a)
 		registerAudit(s, a)
@@ -94,6 +95,7 @@ func NewChatGPTServer(a *app.App) *server.MCPServer {
 		"delete_session dua langkah dengan confirm_code seperti send_message.", "chatgpt")
 	registerSessions(s, a, "get_session_qr", true)
 	registerAISettings(s, a)
+	registerSaveTemplate(s, a)
 	registerInsightActions(s, a)
 	registerAutoReplyActions(s, a)
 	return s

@@ -621,11 +621,11 @@ func TestToolCount(t *testing.T) {
 	count := func(admin bool) int {
 		return len(mcptools.NewServer(e.app, admin).ListTools())
 	}
-	if d, a := count(false), count(true); d != 30 || a != 48 {
-		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 30 dan 48", d, a)
+	if d, a := count(false), count(true); d != 30 || a != 49 {
+		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 30 dan 49", d, a)
 	}
-	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 46 {
-		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 46", n)
+	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 47 {
+		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 47", n)
 	}
 }
 
@@ -1268,7 +1268,7 @@ func TestTemplateAutoSendAndCheck(t *testing.T) {
 	}
 
 	// MCP: automation hanya-baca. Tool pengubah tidak ada, termasuk di admin.
-	for _, tool := range []string{"set_autosend", "set_lead_draft", "save_template"} {
+	for _, tool := range []string{"set_autosend", "set_lead_draft"} {
 		for _, ep := range [][2]string{{"/mcp", "token-harian"}, {"/mcp/admin", "token-admin"}} {
 			if _, r := e.callTool(t, ep[0], ep[1], tool, map[string]any{"confirm": true}); r["error"] == nil {
 				t.Fatalf("%s tidak boleh ada di %s", tool, ep[0])
@@ -1535,7 +1535,7 @@ func TestMCPConnectorURL(t *testing.T) {
 	if code, body := post("/mcp/k/token-harian"); code != 200 || count(body) != 30 {
 		t.Fatalf("harian lewat URL: %d, %d tools", code, count(body))
 	}
-	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 48 {
+	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 49 {
 		t.Fatalf("admin lewat URL: %d, %d tools", code, count(body))
 	}
 	for _, p := range []string{"/mcp/admin/k/token-harian", "/mcp/k/salah", "/mcp/admin/k/", "/mcp/k/"} {
