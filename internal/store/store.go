@@ -185,6 +185,9 @@ func Open(path string) (*Store, error) {
 	if err := migrateOptOuts(db); err != nil {
 		return nil, fmt.Errorf("migrasi kontak STOP: %w", err)
 	}
+	if err := migrateFollowUps(db); err != nil {
+		return nil, fmt.Errorf("migrasi draft follow up: %w", err)
+	}
 	return &Store{db: db}, nil
 }
 
