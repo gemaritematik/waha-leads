@@ -687,3 +687,19 @@ func TestMCPPilihAI(t *testing.T) {
 		t.Fatalf("coba persona: %d %+v", code, prev)
 	}
 }
+
+// Dimatikan di tengah putaran kirim: draft berikutnya tidak lagi bisa diambil.
+func TestFollowUpDimatikanSaatMengirim(t *testing.T) {
+	fe := setupFollow(t)
+	ctx := context.Background()
+	fe.now = fe.start.Add(48 * time.Hour)
+	fe.draft(t, 1)
+	id := fe.status(t).Drafts[0].ID
+	fe.approve(t, id, "")
+	fe.set(t, map[string]any{"enabled": false})
+	if ok, err := fe.app.Store.ClaimFollowUp(ctx, id, fe.now); err != nil || ok {
+		t.Fatalf("fitur mati, tidak boleh diambil: %v %v", ok, err)
+	}
+	fe.set(t, map[string]any{"enabled": true})
+	fe.send(t, 1)
+}
