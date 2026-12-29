@@ -525,6 +525,11 @@ func (a *App) InboxChats(server, session string) (any, error) {
 	return out, a.call(http.MethodGet, "/api/inbox/chats?server="+url.QueryEscape(server)+"&session="+url.QueryEscape(session), nil, &out)
 }
 
+func (a *App) InboxGroups(server, session string) (any, error) {
+	var out any
+	return out, a.call(http.MethodGet, "/api/inbox/groups?server="+url.QueryEscape(server)+"&session="+url.QueryEscape(session), nil, &out)
+}
+
 func (a *App) InboxMessages(server, session, chat string) (any, error) {
 	var out any
 	return out, a.call(http.MethodGet, "/api/inbox/messages?server="+url.QueryEscape(server)+"&session="+url.QueryEscape(session)+

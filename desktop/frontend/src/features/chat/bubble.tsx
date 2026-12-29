@@ -4,7 +4,7 @@ import type { InboxMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { clock } from "./time";
 
-export function Bubble({ m, first }: { m: InboxMessage; first: boolean }) {
+export function Bubble({ m, first, sender }: { m: InboxMessage; first: boolean; /** Nama pengirim di atas pesan (grup). */ sender?: string }) {
   const mine = m.from_me;
   return (
     <div className={cn("flex px-[6%]", mine ? "justify-end" : "justify-start", first ? "mt-2.5" : "mt-0.5")}>
@@ -16,6 +16,11 @@ export function Bubble({ m, first }: { m: InboxMessage; first: boolean }) {
         )}
         data-from={mine ? "me" : "contact"}
       >
+        {sender && (
+          <div className="truncate text-sm font-medium text-accent" data-sender>
+            {sender}
+          </div>
+        )}
         {m.file && <AttachmentView file={m.file} />}
         {m.has_media && !m.file && (
           <div className="mb-0.5 flex items-center gap-1.5 text-ink-3 italic">

@@ -4,7 +4,7 @@ import { accountLabel } from "@/lib/accounts";
 import type { Account, InboxChat } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./avatar";
-import { displayName } from "./identity";
+import { displayName, isGroup } from "./identity";
 import { listTime } from "./time";
 
 export function ChatListItem({
@@ -21,7 +21,7 @@ export function ChatListItem({
   onClick: () => void;
 }) {
   const name = displayName(chat);
-  const waiting = !chat.last_from_me && chat.last_at > 0;
+  const waiting = !isGroup(chat) && !chat.last_from_me && chat.last_at > 0;
   return (
     <button
       onClick={onClick}

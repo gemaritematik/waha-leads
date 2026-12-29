@@ -372,6 +372,9 @@ func Handler(a *app.App, connector ...*chatgpt.Module) http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body tidak valid"})
 			return
 		}
+		if refuseGroup(w, in.To) {
+			return
+		}
 		prev, err := a.PrepareSend(r.Context(), in.Server, in.Session, in.To, in.Text)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

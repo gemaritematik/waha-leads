@@ -175,6 +175,36 @@ def main() -> int:
 
         check("hapus chat dari dashboard", delete_chat)
 
+        # ---- Grup di Chat (hanya baca) ----
+        def groups():
+            t = lambda label: page.get_by_role("tab", name=re.compile(rf"^{label}"))
+            before = [t(x).inner_text() for x in ("Semua", "Belum dibalas", "Leads", "Bukan leads")]
+            items = page.locator("section").first.locator("div.overflow-y-auto button")
+            expect(items.filter(has_text="Orang Tua Kelas 6")).to_have_count(0)
+            t("Grup").click()
+            expect(t("Grup")).to_have_text(re.compile(r"2$"))
+            expect(items).to_have_count(2)
+            expect(items.filter(has_text="Grup tanpa nama")).to_have_count(1)
+            assert [t(x).inner_text() for x in ("Semua", "Belum dibalas", "Leads", "Bukan leads")] == before
+            items.filter(has_text="Orang Tua Kelas 6").click()
+            # Satu label per rangkaian pesan, tidak di pesan kita sendiri.
+            expect(page.locator("[data-sender]")).to_have_text(["Bu Sari", "+62 813-9999-0012", "Anggota grup", "Bu Sari"])
+            expect(page.locator("[data-from=me] [data-sender]")).to_have_count(0)
+            expect(page.get_by_text("Grup hanya bisa dibaca di sini.")).to_be_visible()
+            room = page.locator("section").nth(1)
+            expect(room.locator("textarea, input")).to_have_count(0)
+            expect(room.get_by_role("button")).to_have_count(1)  # hanya "Muat ulang"
+            expect(page.get_by_role("button", name="Hapus chat")).to_have_count(0)
+            page.get_by_label("Cari chat").fill("tidak ada")
+            expect(page.get_by_text("Tidak ada grup yang cocok.")).to_be_visible()
+            page.get_by_label("Cari chat").fill("")
+            t("Semua").click()
+            items.first.click()
+            expect(room.locator("textarea")).to_be_visible()
+            expect(page.locator("[data-sender]")).to_have_count(0)
+
+        check("grup: tab sendiri, nama pengirim, hanya baca", groups)
+
         # ---- Follow up hari ini ----
         def followups():
             page.locator("aside nav").get_by_text("Follow up hari ini").click()

@@ -206,6 +206,7 @@ export const webApi: Api = {
   InboxChats: (server, session) => request("GET", `/api/inbox/chats?server=${enc(server)}&session=${enc(session)}`),
   DeleteChat: (server, session, chat) =>
     request("DELETE", `/api/inbox/chats?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}`),
+  InboxGroups: (server, session) => request("GET", `/api/inbox/groups?server=${enc(server)}&session=${enc(session)}`),
   InboxMessages: (server, session, chat) =>
     request("GET", `/api/inbox/messages?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}&limit=100`),
 };
