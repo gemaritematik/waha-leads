@@ -494,7 +494,7 @@ func (a *App) ConfirmSend(ctx context.Context, code string) (*waha.Message, *pen
 		// Sudah terkirim: pencatatan tidak boleh batal karena browser ditutup.
 		ctx = context.WithoutCancel(ctx)
 		if msg.ID == "" {
-			msg.ID = "lokal-" + p.File.ID
+			msg.ID = store.LocalID + p.File.ID
 		}
 		keepErr = a.keepFile(ctx, p, msg)
 	} else {
@@ -540,7 +540,7 @@ func (a *App) recordSent(ctx context.Context, p pendingSend, msg *waha.Message) 
 	}
 	if id == "" {
 		code, _ := randomCode()
-		id = "lokal-" + code
+		id = store.LocalID + code
 	}
 	_, err := a.Store.RecordMessage(ctx, id, phone.FromChatID(p.ChatID), store.Message{
 		Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: ts, Source: p.Source,

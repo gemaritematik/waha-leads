@@ -32,6 +32,7 @@ export function RoomHeader({
 }) {
   const leadId = lead?.id ?? chat.lead_id;
   return (
+    <>
     <header className="flex h-[54px] shrink-0 items-center gap-3 border-l border-line bg-paper px-4">
       <Avatar name={displayName(chat)} seed={chat.chat_id} size="lg" />
       <div className="min-w-0 flex-1">
@@ -43,7 +44,6 @@ export function RoomHeader({
           {!isGroup(chat) && !chat.lead_id && !lead && " · bukan leads"}
         </div>
       </div>
-      {leadId && !isGroup(chat) && <HandlerSwitch key={`${chat.server}/${chat.session}/${leadId}`} target={{ server: chat.server, session: chat.session, lead_id: leadId }} />}
       {leadId && (
         <Button
           variant="ghost"
@@ -72,5 +72,12 @@ export function RoomHeader({
         </Button>
       )}
     </header>
+      {/* Baris sendiri, supaya nama kontak tidak terhimpit di layar laptop. */}
+      {leadId && !isGroup(chat) && (
+        <div className="shrink-0 border-t border-l border-line bg-paper px-4 py-1.5">
+          <HandlerSwitch key={`${chat.server}/${chat.session}/${leadId}`} inline info target={{ server: chat.server, session: chat.session, lead_id: leadId }} />
+        </div>
+      )}
+    </>
   );
 }

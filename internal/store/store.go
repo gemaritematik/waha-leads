@@ -181,6 +181,9 @@ func Open(path string) (*Store, error) {
 	if err := migrateSources(db, time.Now()); err != nil {
 		return nil, fmt.Errorf("migrasi asal pesan: %w", err)
 	}
+	if err := dropLocalCopies(db); err != nil {
+		return nil, fmt.Errorf("rapikan pesan dobel: %w", err)
+	}
 	return &Store{db: db}, nil
 }
 
@@ -228,6 +231,90 @@ func migrateMessageKey(db *sql.DB) error {
 CREATE INDEX IF NOT EXISTS messages_key ON messages(server, session, msg_key);
 CREATE INDEX IF NOT EXISTS messages_orphan ON messages(chat_id) WHERE lead_id IS NULL;`); err != nil {
 		return err
+	}
+	return tx.Commit()
+}
+
+// LocalID: awalan ID buatan sendiri, untuk kiriman yang ID WAHA-nya tidak
+// terbaca. LocalWindow: selisih detik terjauh dengan catatan aslinya.
+const (
+	LocalID     = "lokal-"
+	LocalWindow = 600
+)
+
+// dropLocalCopies membuang catatan ber-ID buatan sendiri yang pesan aslinya
+// juga tercatat (dari webhook atau riwayat WAHA), satu untuk satu. Yang tidak
+// punya pasangan dibiarkan.
+func dropLocalCopies(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Sekali saja: diulang, kiriman kembar yang sungguhan bisa ikut terbuang.
+	r, err := tx.Exec(`INSERT INTO settings (key, value) VALUES ('pesan_dobel_dirapikan', '1') ON CONFLICT DO NOTHING`)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return nil
+	}
+	rows, err := tx.Query(`SELECT id, msg_key, message_source FROM messages WHERE from_me = 1 AND msg_key LIKE 'lokal-%' AND trim(body) != '' ORDER BY ts, id`)
+	if err != nil {
+		return err
+	}
+	var list [][3]string
+	for rows.Next() {
+		var r [3]string
+		if err := rows.Scan(&r[0], &r[1], &r[2]); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	used := map[string]bool{}
+	for _, r := range list {
+		twins, err := tx.Query(`SELECT m.id, m.msg_key FROM messages m JOIN messages o ON o.id = ? WHERE m.server = o.server AND m.session = o.session AND m.from_me = 1
+			AND m.msg_key NOT LIKE 'lokal-%' AND trim(m.body) = trim(o.body) AND abs(m.ts - o.ts) <= ? AND (m.lead_id = o.lead_id OR m.chat_id = o.chat_id)
+			ORDER BY abs(m.ts - o.ts), m.id`, r[0], LocalWindow)
+		if err != nil {
+			return err
+		}
+		var id, key string
+		for twins.Next() {
+			var i, k string
+			if err := twins.Scan(&i, &k); err != nil {
+				twins.Close()
+				return err
+			}
+			if id == "" && !used[i] {
+				id, key = i, k
+			}
+		}
+		twins.Close()
+		if err := twins.Err(); err != nil {
+			return err
+		}
+		if id == "" {
+			continue
+		}
+		used[id] = true
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`UPDATE messages SET message_source = ? WHERE id = ? AND message_source IN ('', 'unknown') AND ? != ''`, []any{r[2], id, r[2]}},
+			{`UPDATE attachments SET msg_key = ? WHERE msg_key = ?`, []any{key, r[1]}},
+			{`DELETE FROM messages WHERE id = ?`, []any{r[0]}},
+		} {
+			if _, err := tx.Exec(q.sql, q.args...); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit()
 }
