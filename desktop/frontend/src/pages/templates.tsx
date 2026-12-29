@@ -7,7 +7,7 @@ import { api, renderTemplate, TEMPLATE_VARS, type Template } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-const SAMPLE = { name: "Rumah Belajar Nusa", category: "Bimbel", address: "Bandung", phone: "6281271193084" };
+const SAMPLE = { name: "Ibu Rina", category: "Orang tua", address: "Bandung", phone: "6281271193084" };
 const EMPTY: Template = { id: 0, name: "", body: "" };
 
 export function TemplatesPage() {

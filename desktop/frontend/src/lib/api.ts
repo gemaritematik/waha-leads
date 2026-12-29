@@ -328,7 +328,7 @@ export interface LeadPatch {
   wa_session?: string;
   /** "" = keluarkan dari antrian auto kirim. */
   draft?: string;
-  /** Label leads (kategori usaha); "" = hapus. */
+  /** Label leads (kategori, mis. orang tua atau siswa); "" = hapus. */
   label?: string;
 }
 

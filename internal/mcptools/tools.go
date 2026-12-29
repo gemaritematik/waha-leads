@@ -429,7 +429,7 @@ func registerDaily(s *server.MCPServer, a *app.App) {
 
 	// list_leads
 	s.AddTool(mcp.NewTool("list_leads",
-		mcp.WithDescription("Daftar leads, terbaru diubah dulu. Filter opsional: status, kata kunci nama/nomor, label (bimbel, laundry, ...), status nomor WA (wa_check), dan nomor WA yang memegang "+
+		mcp.WithDescription("Daftar leads, terbaru diubah dulu. Filter opsional: status, kata kunci nama/nomor, label (orang tua, siswa, ...), status nomor WA (wa_check), dan nomor WA yang memegang "+
 			"(wa_server/wa_session; session \"-\" = belum dipegang nomor mana pun). Hasilnya juga jumlah leads per nomor WA. "+
 			"Untuk tahu nomor HP dari tiap sesi, pakai list_accounts."),
 		mcp.WithString("status", mcp.Enum(store.Statuses...)),
@@ -437,7 +437,7 @@ func registerDaily(s *server.MCPServer, a *app.App) {
 		accServer, accSession,
 		mcp.WithString("wa_check", mcp.Description("Status nomor WA: ok = valid/terdaftar, invalid = tidak terdaftar, none = belum dicek (cek dengan check_numbers)."),
 			mcp.Enum("ok", "invalid", "none")),
-		mcp.WithString("label", mcp.Description("Label leads (kategori usaha), mis. bimbel, laundry. \"-\" = belum berlabel. Daftar label ada di per_label.")),
+		mcp.WithString("label", mcp.Description("Label leads (kategori), mis. orang tua, siswa. \"-\" = belum berlabel. Daftar label ada di per_label.")),
 		mcp.WithBoolean("ada_pesan", mcp.Description("true = hanya leads yang sudah dipasangi pesan auto kirim; false = yang belum. Isi pesannya: detail=true atau get_lead.")),
 		mcp.WithNumber("limit", mcp.Description("Default 100, maksimal 500 (detail=true: maksimal 100).")),
 		mcp.WithNumber("offset", mcp.Description("Lewati sekian baris pertama, untuk halaman berikutnya (lihat next_offset).")),
@@ -504,7 +504,7 @@ func registerDaily(s *server.MCPServer, a *app.App) {
 		mcp.WithString("next_followup", mcp.Description("YYYY-MM-DD, atau string kosong untuk menghapus jadwal.")),
 		mcp.WithString("note", mcp.Description("Catatan baru, ditambahkan di bawah catatan lama dengan tanggal.")),
 		mcp.WithString("name", mcp.Description("Ganti nama leads.")),
-		mcp.WithString("label", mcp.Description("Label leads (kategori usaha), mis. bimbel, laundry. String kosong = hapus label.")),
+		mcp.WithString("label", mcp.Description("Label leads (kategori), mis. orang tua, siswa. String kosong = hapus label.")),
 		mcp.WithString("wa_server", mcp.Description("Server nomor WA pemegang; boleh kosong kalau hanya satu server.")),
 		mcp.WithString("wa_session", mcp.Description("Sesi nomor WA pemegang (lihat list_accounts). String \"-\" = kosongkan.")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
