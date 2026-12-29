@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, STATUSES, type Account, type Lead, type LeadDetail, type Status } from "@/lib/api";
 import { accountLabel } from "@/lib/accounts";
@@ -6,6 +6,7 @@ import { useLabels } from "@/lib/labels";
 import { useGuard } from "@/lib/session";
 import { addDays, formatDateTime, formatPhone, todayWIB } from "@/lib/utils";
 import { AttachmentView } from "./attachment";
+import { DELETE_LEADS_INFO, DeleteDialog } from "./delete-dialog";
 import { DraftBox } from "./draft-box";
 import { SendBox } from "./send-box";
 import { Button } from "./ui/button";
@@ -17,12 +18,14 @@ export function LeadPanel({
   accounts,
   onChanged,
   onClose,
+  onDeleted,
   inChat = false,
 }: {
   id: number;
   accounts: Account[];
   onChanged: (l: Lead) => void;
   onClose: () => void;
+  onDeleted: (id: number) => void;
   /** Di halaman Chat: kirim pesan dan riwayat chat sudah ada di tengah. */
   inChat?: boolean;
 }) {
@@ -33,6 +36,7 @@ export function LeadPanel({
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
   const [checking, setChecking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const { labels } = useLabels();
   const [label, setLabel] = useState("");
 
@@ -116,6 +120,11 @@ export function LeadPanel({
             </div>
           )}
         </div>
+        {l && (
+          <Button variant="ghost" size="icon" className="hover:text-danger" onClick={() => setDeleting(true)} aria-label="Hapus leads" title="Hapus leads">
+            <Trash2 />
+          </Button>
+        )}
         <Button variant="ghost" size="icon" onClick={onClose} aria-label="Tutup">
           <X />
         </Button>
@@ -307,6 +316,17 @@ export function LeadPanel({
           )}
         </div>
       )}
+      <DeleteDialog
+        open={deleting}
+        title={`Hapus leads ${l?.name || (l ? formatPhone(l.phone) : "")}?`}
+        description={DELETE_LEADS_INFO}
+        confirmLabel="Hapus leads"
+        onClose={() => setDeleting(false)}
+        onConfirm={async () => {
+          await guard(api.DeleteLeads([id]));
+          onDeleted(id);
+        }}
+      />
     </aside>
   );
 }

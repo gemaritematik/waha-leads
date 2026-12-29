@@ -35,6 +35,18 @@ func registerInbox(mux *http.ServeMux, a *app.App, adminOnly func(http.HandlerFu
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"chats": chats, "warnings": warnings, "need_store": needStore})
 	}))
+	mux.Handle("DELETE /api/inbox/chats", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("session") == "" || q.Get("chat") == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session dan chat wajib diisi"})
+			return
+		}
+		if err := a.DeleteChat(r.Context(), q.Get("server"), q.Get("session"), q.Get("chat")); err != nil {
+			inboxErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	mux.Handle("GET /api/inbox/messages", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("session") == "" || q.Get("chat") == "" {

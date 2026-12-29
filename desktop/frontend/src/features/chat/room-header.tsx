@@ -1,4 +1,4 @@
-import { Check, Link2, PanelRightClose, PanelRightOpen, RefreshCw } from "lucide-react";
+import { Check, Link2, PanelRightClose, PanelRightOpen, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { accountLabel } from "@/lib/accounts";
 import type { Account, InboxChat, Lead } from "@/lib/api";
@@ -16,6 +16,7 @@ export function RoomHeader({
   onTogglePanel,
   loading,
   onReload,
+  onDelete,
 }: {
   chat: InboxChat;
   lead: Lead | null;
@@ -26,6 +27,7 @@ export function RoomHeader({
   onTogglePanel: () => void;
   loading: boolean;
   onReload: () => void;
+  onDelete: () => void;
 }) {
   const leadId = lead?.id ?? chat.lead_id;
   return (
@@ -61,6 +63,9 @@ export function RoomHeader({
       )}
       <Button variant="ghost" size="icon" onClick={onReload} aria-label="Muat ulang chat" title="Muat ulang">
         <RefreshCw className={cn(loading && "animate-spin")} />
+      </Button>
+      <Button variant="ghost" size="icon" className="hover:text-danger" onClick={onDelete} aria-label="Hapus chat" title="Hapus chat">
+        <Trash2 />
       </Button>
     </header>
   );

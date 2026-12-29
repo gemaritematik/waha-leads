@@ -511,9 +511,17 @@ func (a *App) SyncLeadChat(ctx context.Context, l *store.Lead) error {
 	if err != nil {
 		return err
 	}
+	// Leads bisa dihapus selagi menunggu WAHA; mencatat pesannya akan membuatnya lagi.
+	if _, err := a.Store.GetLead(ctx, l.ID); err != nil {
+		return err
+	}
+	deleted, err := a.Store.ChatDeletedAt(ctx, l.WAServer, l.WASession, chatID, l.Phone)
+	if err != nil {
+		return err
+	}
 	for i := len(msgs) - 1; i >= 0; i-- { // WAHA: terbaru dulu; catat dari yang lama
 		m := msgs[i]
-		if m.ID == "" || m.Timestamp == 0 {
+		if m.ID == "" || m.Timestamp == 0 || m.Timestamp <= deleted {
 			continue
 		}
 		if _, err := a.Store.RecordMessage(ctx, m.ID, l.Phone, store.Message{
@@ -613,7 +621,12 @@ func (a *App) HandleEvent(ctx context.Context, server string, ev waha.Event) err
 			}
 		}
 	}
-	_, err := a.Store.RecordMessage(ctx, m.ID, num, store.Message{
+	// Webhook yang terlambat untuk chat yang sudah dihapus tidak dicatat lagi.
+	deleted, err := a.Store.ChatDeletedAt(ctx, server, ev.Session, chatID, num)
+	if err != nil || ts <= deleted {
+		return err
+	}
+	_, err = a.Store.RecordMessage(ctx, m.ID, num, store.Message{
 		Server: server, Session: ev.Session, ChatID: chatID, FromMe: m.FromMe, Body: m.Body, TS: ts,
 	})
 	return err

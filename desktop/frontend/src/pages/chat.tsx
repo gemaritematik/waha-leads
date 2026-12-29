@@ -6,6 +6,7 @@
 // Bagian-bagiannya ada di features/chat; di sini hanya dirangkai.
 
 import { useState } from "react";
+import { DELETE_CHAT_INFO, DeleteDialog } from "@/components/delete-dialog";
 import { LeadPanel } from "@/components/lead-panel";
 import { SavedFilePicker } from "@/components/saved-files";
 import { SendFileDialog } from "@/components/send-file";
@@ -21,13 +22,16 @@ import { useInbox } from "@/features/chat/use-inbox";
 import { useOutbox } from "@/features/chat/use-outbox";
 import { useRoom } from "@/features/chat/use-room";
 import { accountLabel } from "@/lib/accounts";
-import type { InboxChat, SendResult } from "@/lib/api";
+import { api, type InboxChat, type SendResult } from "@/lib/api";
+import { useGuard } from "@/lib/session";
 
 export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
+  const guard = useGuard();
   const inbox = useInbox();
   const { accounts, chats, setChats } = inbox;
   const [selected, setSelected] = useState<InboxChat | null>(null);
   const [panel, setPanel] = useState(true);
+  const [deleting, setDeleting] = useState<InboxChat | null>(null);
   const room = useRoom(selected);
   const { lead } = room;
 
@@ -123,6 +127,7 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
               onTogglePanel={() => setPanel((v) => !v)}
               loading={room.loading}
               onReload={() => void room.load(sel)}
+              onDelete={() => setDeleting(sel)}
             />
             <MessageList messages={room.messages} loading={room.loading} error={room.error} stick={room.stick} />
             {out.cold && (
@@ -148,6 +153,21 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
         )}
       </section>
 
+      <DeleteDialog
+        open={!!deleting}
+        title={`Hapus chat ${deleting ? displayName(deleting) : ""}?`}
+        description={DELETE_CHAT_INFO}
+        confirmLabel="Hapus chat"
+        onClose={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (!deleting) return;
+          const key = chatKey(deleting);
+          await guard(api.DeleteChat(deleting.server, deleting.session, deleting.chat_id));
+          setChats((cs) => cs.filter((c) => chatKey(c) !== key));
+          setSelected((s) => (s && chatKey(s) === key ? null : s));
+        }}
+      />
+
       {sel && out.picking && <SavedFilePicker onClose={out.closePicker} onPick={out.pickSaved} />}
 
       {sel && out.attach && (
@@ -171,6 +191,15 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
           accounts={accounts}
           inChat
           onClose={() => setPanel(false)}
+          onDeleted={(id) => {
+            room.setLead(null);
+            setChats((cs) =>
+              cs.map((c) =>
+                c.lead_id === id ? { ...c, lead_id: undefined, lead_name: undefined, lead_status: undefined, lead_label: undefined } : c,
+              ),
+            );
+            void room.load(sel, true);
+          }}
           onChanged={(l) => {
             room.setLead(l);
             setChats((cs) =>

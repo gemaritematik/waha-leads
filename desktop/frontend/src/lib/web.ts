@@ -157,6 +157,7 @@ export const webApi: Api = {
   SaveQuickReply: (q) => (q.id ? request("PUT", `/api/quick-replies/${q.id}`, q) : request("POST", "/api/quick-replies", q)),
   DeleteQuickReply: (id) => request("DELETE", `/api/quick-replies/${id}`),
   ApplyDrafts: (input) => request("POST", "/api/leads/drafts", input),
+  DeleteLeads: (ids) => request("POST", "/api/leads/delete", { lead_ids: ids }),
   AssignLeads: (input) => request("POST", "/api/leads/assign", input),
   Candidates: (f) =>
     request(
@@ -203,6 +204,8 @@ export const webApi: Api = {
   },
   InboxAccounts: () => request("GET", "/api/inbox/accounts"),
   InboxChats: (server, session) => request("GET", `/api/inbox/chats?server=${enc(server)}&session=${enc(session)}`),
+  DeleteChat: (server, session, chat) =>
+    request("DELETE", `/api/inbox/chats?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}`),
   InboxMessages: (server, session, chat) =>
     request("GET", `/api/inbox/messages?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}&limit=100`),
 };

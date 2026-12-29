@@ -241,6 +241,17 @@ func (a *App) sessionChats(ctx context.Context, t Account, limit int) ([]InboxCh
 		}(&out[i])
 	}
 	wg.Wait()
+	visible := out[:0]
+	for _, r := range out {
+		deleted, err := a.Store.ChatDeletedAt(ctx, t.Server, t.Session, r.ChatID, r.Phone)
+		if err != nil {
+			return nil, err
+		}
+		if deleted == 0 || r.LastAt > deleted {
+			visible = append(visible, r)
+		}
+	}
+	out = visible
 	for i := range out {
 		if out[i].Phone == "" {
 			continue
@@ -278,9 +289,17 @@ func (a *App) InboxMessages(ctx context.Context, server, session, chat string, l
 	if err != nil {
 		return nil, nil, err
 	}
+	num := a.chatPhone(ctx, c, acc.Server, acc.Session, chatID)
+	deleted, err := a.Store.ChatDeletedAt(ctx, acc.Server, acc.Session, chatID, num)
+	if err != nil {
+		return nil, nil, err
+	}
 	out := make([]InboxMessage, 0, len(msgs))
 	for i := len(msgs) - 1; i >= 0; i-- { // WAHA: terbaru dulu
 		m := msgs[i]
+		if deleted > 0 && m.Timestamp <= deleted {
+			continue
+		}
 		out = append(out, InboxMessage{ID: m.ID, FromMe: m.FromMe, Body: m.Body, TS: m.Timestamp, HasMedia: m.HasMedia})
 	}
 	var keys []string
@@ -299,8 +318,8 @@ func (a *App) InboxMessages(ctx context.Context, server, session, chat string, l
 		}
 	}
 	var lead *store.Lead
-	if n := a.chatPhone(ctx, c, acc.Server, acc.Session, chatID); n != "" {
-		if l, err := a.Store.GetLeadByPhone(ctx, n); err == nil {
+	if num != "" {
+		if l, err := a.Store.GetLeadByPhone(ctx, num); err == nil {
 			lead = l
 		}
 	}
@@ -310,6 +329,28 @@ func (a *App) InboxMessages(ctx context.Context, server, session, chat string, l
 		}
 	}
 	return out, lead, nil
+}
+
+// DeleteChat menghapus chat dari dashboard: riwayat tercatatnya dihapus dan
+// chatnya disembunyikan sampai ada pesan baru. WhatsApp di HP tidak berubah.
+func (a *App) DeleteChat(ctx context.Context, server, session, chat string) error {
+	acc, err := a.inboxAccount(ctx, server, session)
+	if err != nil {
+		return err
+	}
+	chatID, err := a.ContactChatID(ctx, strings.TrimSpace(chat))
+	if err != nil {
+		return err
+	}
+	if !privateChat(chatID) {
+		return errors.New("hanya chat pribadi yang bisa dihapus di sini")
+	}
+	_, c, err := a.Client(acc.Server)
+	if err != nil {
+		return err
+	}
+	num := a.chatPhone(ctx, c, acc.Server, acc.Session, chatID)
+	return a.Store.DeleteChat(ctx, acc.Server, acc.Session, chatID, num, a.now())
 }
 
 // mergeRecorded menambahkan pesan leads yang tercatat dari webhook di nomor
