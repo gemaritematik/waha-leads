@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"sync"
@@ -134,6 +135,18 @@ func (a *App) chatPhone(ctx context.Context, c *waha.Client, server, session, ch
 	if ok {
 		return n
 	}
+	remember := func(n string) {
+		a.inbox.lidMu.Lock()
+		if a.inbox.lidPN == nil {
+			a.inbox.lidPN = map[string]string{}
+		}
+		a.inbox.lidPN[key] = n
+		a.inbox.lidMu.Unlock()
+	}
+	if n, err := a.Store.LIDPhone(ctx, server, session, chatID); err == nil && n != "" {
+		remember(n)
+		return n
+	}
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	pn, err := c.PNByLID(cctx, session, chatID)
@@ -142,12 +155,11 @@ func (a *App) chatPhone(ctx context.Context, c *waha.Client, server, session, ch
 	}
 	n = phone.FromChatID(pn)
 	if n != "" {
-		a.inbox.lidMu.Lock()
-		if a.inbox.lidPN == nil {
-			a.inbox.lidPN = map[string]string{}
+		if err := a.linkLID(ctx, server, session, chatID, n); err != nil {
+			slog.Warn("kontak @lid gagal disambungkan", "error", err)
+			return n // dicoba lagi lain kali
 		}
-		a.inbox.lidPN[key] = n
-		a.inbox.lidMu.Unlock()
+		remember(n)
 	}
 	return n
 }
@@ -436,4 +448,19 @@ func (a *App) mergeRecorded(ctx context.Context, msgs []InboxMessage, leadID int
 		msgs = msgs[len(msgs)-limit:]
 	}
 	return msgs, nil
+}
+
+// linkLID menyambungkan semua yang tercatat atas nama lid ke nomornya: pesan
+// (beserta permintaan berhenti di dalamnya), jeda, dan jejak.
+func (a *App) linkLID(ctx context.Context, server, session, lid, num string) error {
+	msgs, err := a.Store.ChatMessages(ctx, server, session, lid)
+	if err != nil {
+		return err
+	}
+	for id, m := range msgs {
+		if _, err := a.Store.RecordMessage(ctx, id, num, m); err != nil {
+			return err
+		}
+	}
+	return a.Store.LinkLID(ctx, server, session, lid, num)
 }

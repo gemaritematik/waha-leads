@@ -36,6 +36,11 @@ func (a *App) DiscardReply(id int64) error {
 	return a.call(http.MethodPost, idPath("/api/autoreply/drafts/", id, "/discard"), nil, nil)
 }
 
+func (a *App) RetryAutoReply(id int64, code string) (any, error) {
+	var out any
+	return out, a.slow(http.MethodPost, idPath("/api/autoreply/", id, "/retry"), map[string]string{"confirm_code": code}, &out)
+}
+
 func (a *App) AutoReplyHistory(before int64) (any, error) {
 	var out any
 	return out, a.call(http.MethodGet, "/api/autoreply/history?before="+strconv.FormatInt(before, 10), nil, &out)

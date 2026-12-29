@@ -135,29 +135,21 @@ func replySetting(field, fallback string) string {
 	return `COALESCE((SELECT json_extract(value, '$.` + field + `') FROM settings WHERE key = '` + ReplyKey + `'), ` + fallback + `)`
 }
 
-// ownReply: pesan keluar m adalah kiriman auto balas sendiri. Webhook WAHA bisa
-// datang sebelum ID kiriman kita tercatat, jadi isinya ikut dicocokkan dengan
-// balasan yang sedang atau baru dikirim.
-const ownReply = `EXISTS (SELECT 1 FROM auto_replies r WHERE r.server = m.server AND r.session = m.session
-	AND ((r.sent_key != '' AND r.sent_key = m.msg_key) OR
-		(r.sent_at > 0 AND r.sent_at BETWEEN m.ts - 600 AND m.ts + 600 AND trim(r.body) = trim(m.body))))`
+// PauseHuman: alasan jeda karena CS membalas sendiri.
+const PauseHuman = "CS membalas sendiri."
 
-// machineSend: m adalah kiriman auto kirim atau auto follow up. Dicatat sebelum
-// dikirim, jadi dikenali juga kalau webhook-nya datang lebih dulu.
-const machineSend = `EXISTS (SELECT 1 FROM machine_sends x WHERE x.server = m.server AND x.session = m.session
-	AND ((x.msg_key != '' AND x.msg_key = m.msg_key) OR (x.sent_at BETWEEN m.ts - 600 AND m.ts + 600 AND trim(x.body) = trim(m.body))))`
-
-// StartMachineSend mencatat kiriman mesin yang akan dikirim.
-func (s *Store) StartMachineSend(ctx context.Context, server, session, body string, at time.Time) (int64, error) {
-	r, err := s.db.ExecContext(ctx, `INSERT INTO machine_sends (server, session, body, sent_at) VALUES (?, ?, ?, ?)`, server, session, body, at.Unix())
+// StartSend mencatat asal satu kiriman sebelum dikirim, supaya webhook yang
+// datang lebih dulu pun langsung dikenali. contact = nomor tujuan, boleh kosong.
+func (s *Store) StartSend(ctx context.Context, server, session, contact, body, source string, at time.Time) (int64, error) {
+	r, err := s.db.ExecContext(ctx, `INSERT INTO machine_sends (server, session, contact, body, source, sent_at) VALUES (?, ?, ?, ?, ?, ?)`, server, session, contact, body, source, at.Unix())
 	if err != nil {
 		return 0, err
 	}
 	return r.LastInsertId()
 }
 
-// EndMachineSend melengkapi ID pesannya. wahaID kosong = pasti tidak terkirim.
-func (s *Store) EndMachineSend(ctx context.Context, id int64, wahaID string) error {
+// EndSend melengkapi ID pesannya. wahaID kosong = pasti tidak terkirim.
+func (s *Store) EndSend(ctx context.Context, id int64, wahaID string) error {
 	if wahaID == "" {
 		_, err := s.db.ExecContext(ctx, `DELETE FROM machine_sends WHERE rowid = ?`, id)
 		return err
@@ -175,23 +167,41 @@ var replyBlock = `(CASE
 	WHEN EXISTS (SELECT 1 FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact = ''
 		AND (p.until = -1 OR p.until > @now)) THEN 'nomor_dijeda'
 	WHEN j.contact IN (SELECT phone FROM opt_outs) THEN 'stop'
+	WHEN ` + testMode + ` AND j.contact NOT LIKE '%@%' AND NOT ` + testContact + ` THEN 'mode_tes'
 	WHEN j.contact NOT LIKE '%@%' AND NOT ` + replyAudience + ` THEN 'bukan_leads'
 	WHEN EXISTS (SELECT 1 FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact IN (j.contact, j.chat_id)
 		AND (p.until = -1 OR p.until > @now)) THEN 'dijeda'
 	WHEN ` + lastHumanAt + ` > 0 THEN 'cs'
 	ELSE '' END)`
 
-const replyAudience = `(EXISTS (SELECT 1 FROM auto_reply_numbers n WHERE n.server = j.server AND n.session = j.session AND n.audience = 'semua')
+// testMode: hanya nomor testing yang diproses. testContact: kontak j termasuk.
+var (
+	testMode    = `(` + replySetting("test_mode", "0") + ` = 1)`
+	testContact = `(j.contact IN (SELECT t.value FROM settings, json_each(settings.value, '$.test_phones') t WHERE settings.key = '` + ReplyKey + `' AND t.value IS NOT NULL))`
+)
+
+var replyAudience = `((` + testMode + ` AND ` + testContact + `) OR EXISTS (SELECT 1 FROM auto_reply_numbers n WHERE n.server = j.server AND n.session = j.session AND n.audience = 'semua')
 	OR EXISTS (SELECT 1 FROM leads l WHERE l.id = j.lead_id AND (l.source != 'whatsapp_masuk' OR l.status IN ('minat','deal'))))`
 
-// lastHumanAt: waktu pesan terakhir CS di chat ini (bukan auto balas, auto kirim,
-// atau auto follow up), dalam masa jeda ambil alih dan setelah terakhir dilanjutkan. 0 = tidak ada.
-// Pesan tanpa isi dilewati karena bisa berupa pemberitahuan sistem WhatsApp.
-var lastHumanAt = `COALESCE((SELECT MAX(m.ts) FROM messages m WHERE m.from_me = 1 AND m.server = j.server AND m.session = j.session
+// lastHumanAt: waktu pesan terakhir yang pasti ditulis orang di chat ini, dalam
+// masa jeda ambil alih dan setelah terakhir dilanjutkan. 0 = tidak ada.
+// Pesan luar tanpa isi dilewati karena bisa berupa pemberitahuan sistem WhatsApp.
+var lastHumanAt = lastOutAt(`m.message_source IN ` + humanSources + ` AND (m.body != '' OR m.message_source = 'manual_cs')`)
+
+// unknownOut: ada pesan keluar yang pengirimnya tidak diketahui. Tidak menjeda,
+// tapi balasannya ditinjau orang dulu.
+var unknownOut = `(` + lastOutAt(`m.message_source = 'unknown' AND m.body != ''`) + ` > 0)`
+
+// ReplyUnknown: alasan draft ditinjau walau modenya otomatis.
+const ReplyUnknown = "Ada pesan keluar yang pengirimnya tidak diketahui, mungkin CS. Tinjau dulu; lanjutkan auto balas kontak ini kalau bukan CS."
+
+func lastOutAt(cond string) string {
+	return `COALESCE((SELECT MAX(m.ts) FROM messages m WHERE m.from_me = 1 AND m.server = j.server AND m.session = j.session
 	AND (m.lead_id = j.lead_id OR m.chat_id IN (j.chat_id, j.contact || '@c.us', j.contact || '@s.whatsapp.net'))
 	AND m.ts > @now - 60 * ` + replySetting("human_pause_minutes", "720") + `
 	AND m.ts > COALESCE((SELECT p.resumed_at FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact = j.contact), 0)
-	AND m.body != '' AND NOT ` + ownReply + ` AND NOT ` + machineSend + `), 0)`
+	AND ` + cond + `), 0)`
+}
 
 // ReplyBlocks: arti kode penghalang untuk orang.
 var ReplyBlocks = map[string]string{
@@ -202,6 +212,7 @@ var ReplyBlocks = map[string]string{
 	"bukan_leads":  "Bukan leads; pengaturan nomor ini hanya membalas leads.",
 	"dijeda":       "Auto balas untuk kontak ini dijeda.",
 	"cs":           "CS baru saja membalas chat ini.",
+	"mode_tes":     "Mode testing menyala; hanya nomor testing yang dibalas.",
 	SkipLate:       "Pesannya baru sampai ke sistem lebih dari 5 menit setelah dikirim.",
 }
 
@@ -315,10 +326,14 @@ func (s *Store) QueueReply(ctx context.Context, in Incoming, now time.Time) (str
 		if _, err := closeReplies(ctx, tx, in.Server, in.Session, in.Contact, in.ChatID, ReplyDiscarded, ReplyBlocks[why], now); err != nil {
 			return "", err
 		}
-		return why, tx.Commit()
+		return why, errors.Join(traceIncoming(ctx, tx, in, 0, why, now), tx.Commit())
 	}
 	if why != "" {
-		return why, nil
+		// Saat fiturnya mati, chat tidak dijejaki satu per satu.
+		if why == "mati" || why == "nomor_mati" {
+			return why, nil
+		}
+		return why, errors.Join(traceIncoming(ctx, tx, in, 0, why, now), tx.Commit())
 	}
 	r, err := tx.ExecContext(ctx, `INSERT INTO auto_reply_seen (server, session, msg_key, ts) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		in.Server, in.Session, waha.MessageKey(in.WahaID), now.Unix())
@@ -350,25 +365,56 @@ func (s *Store) QueueReply(ctx context.Context, in Incoming, now time.Time) (str
 	// Gabung ke yang masih menunggu, atau tarik kembali yang sedang ditulis. Yang
 	// sudah lewat deadline dibiarkan selesai supaya kontak yang cerewet tetap
 	// dijawab; pesan ini masuk rombongan berikutnya.
-	r, err = tx.ExecContext(ctx, `UPDATE auto_replies SET status = 'waiting', rev = rev + 1, body = '', reason = '', messages = messages + 1,
+	var id int64
+	err = tx.QueryRowContext(ctx, `UPDATE auto_replies SET status = 'waiting', rev = rev + 1, body = '', reason = '', messages = messages + 1,
 			incoming = substr(incoming || char(10) || @body, 1, 2000), contact = @contact, chat_id = @chat, lead_id = COALESCE(@lead, lead_id),
 			first_ts = MIN(first_ts, @first), last_ts = MAX(last_ts, @ts), due_at = MIN(deadline, @now + @delay), updated_at = @now
 		WHERE id = (SELECT id FROM auto_replies WHERE server = @server AND session = @session AND (contact = @contact OR chat_id = @chat)
-			AND (status = 'waiting' OR (status IN ('writing','ready') AND deadline > @now)) ORDER BY status = 'waiting' DESC, contact = @contact DESC, id DESC LIMIT 1)`,
+			AND (status = 'waiting' OR (status IN ('writing','ready') AND deadline > @now)) ORDER BY status = 'waiting' DESC, contact = @contact DESC, id DESC LIMIT 1) RETURNING id`,
 		sql.Named("body", in.Body), sql.Named("contact", in.Contact), sql.Named("chat", in.ChatID), sql.Named("lead", nullID(in.LeadID)), sql.Named("first", first),
-		sql.Named("ts", in.TS), sql.Named("now", now.Unix()), sql.Named("delay", delay), sql.Named("server", in.Server), sql.Named("session", in.Session))
+		sql.Named("ts", in.TS), sql.Named("now", now.Unix()), sql.Named("delay", delay), sql.Named("server", in.Server), sql.Named("session", in.Session)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		r, err = tx.ExecContext(ctx, `INSERT INTO auto_replies (server, session, chat_id, contact, lead_id, first_key, first_ts, last_ts, incoming, due_at, deadline, status, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, substr(?, 1, 2000), ?, ?, 'waiting', ?, ?)`,
+			in.Server, in.Session, in.ChatID, in.Contact, nullID(in.LeadID), waha.MessageKey(in.WahaID), first, in.TS, in.Body,
+			now.Unix()+min(delay, maxWait), now.Unix()+maxWait, now.Unix(), now.Unix())
+		if err == nil {
+			id, err = r.LastInsertId()
+		}
+	}
 	if err != nil {
 		return "", err
 	}
-	if n, _ := r.RowsAffected(); n == 0 {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO auto_replies (server, session, chat_id, contact, lead_id, first_key, first_ts, last_ts, incoming, due_at, deadline, status, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, substr(?, 1, 2000), ?, ?, 'waiting', ?, ?)`,
-			in.Server, in.Session, in.ChatID, in.Contact, nullID(in.LeadID), waha.MessageKey(in.WahaID), first, in.TS, in.Body,
-			now.Unix()+min(delay, maxWait), now.Unix()+maxWait, now.Unix(), now.Unix()); err != nil {
-			return "", err
-		}
+	if err := traceIncoming(ctx, tx, in, id, "", now); err != nil {
+		return "", err
 	}
 	return "", tx.Commit()
+}
+
+// traceIncoming mencatat tahap-tahap sampai antrean. why = kode penghalangnya.
+func traceIncoming(ctx context.Context, q querier, in Incoming, id int64, why string, now time.Time) error {
+	list := []Trace{{Stage: StageWebhook, Result: TraceOK}, {Stage: StageLead, Result: TraceOK}}
+	switch {
+	case strings.Contains(in.Contact, "@"):
+		list[1] = Trace{Stage: StageLead, Result: TraceSkip, Reason: "Nomornya masih disembunyikan WhatsApp; dicari lagi sebelum dibalas."}
+	case in.LeadID == 0:
+		list[1] = Trace{Stage: StageLead, Result: TraceSkip, Reason: "Kontaknya belum jadi leads."}
+	}
+	if stage := StageOf(why); why == "" {
+		list = append(list, Trace{Stage: StageEligible, Result: TraceOK}, Trace{Stage: StageHuman, Result: TraceOK})
+	} else {
+		if stage == StageHuman {
+			list = append(list, Trace{Stage: StageEligible, Result: TraceOK})
+		}
+		list = append(list, Trace{Stage: stage, Result: TraceSkip, Reason: ReplyBlocks[why]})
+	}
+	for _, t := range list {
+		t.ReplyID, t.TS = id, now.Unix()
+		if err := addTrace(ctx, q, in.Server, in.Session, in.Contact, t); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type execer interface {
@@ -465,15 +511,16 @@ func (s *Store) HumanReplied(ctx context.Context, wahaID string, contact string,
 	key := waha.MessageKey(wahaID)
 	args := []any{sql.Named("server", m.Server), sql.Named("session", m.Session), sql.Named("contact", contact), sql.Named("chat", m.ChatID),
 		sql.Named("lead", nullID(leadID)), sql.Named("now", now.Unix()), sql.Named("key", key), sql.Named("body", m.Body), sql.Named("ts", m.TS)}
-	const msg = `(SELECT @server AS server, @session AS session, @key AS msg_key, @body AS body, @ts AS ts) m`
-	var own, machine bool
-	if err := tx.QueryRowContext(ctx, `SELECT `+ownReply+`, `+machineSend+` FROM `+msg, args...).Scan(&own, &machine); err != nil {
+	phone := contact
+	if strings.Contains(phone, "@") {
+		phone = ""
+	}
+	m.Key = key
+	src, err := classify(ctx, tx, phone, m)
+	if err != nil {
 		return false, err
 	}
-	if machine && !own {
-		return false, nil
-	}
-	if own {
+	if src == SourceAIReply {
 		// Webhook-nya membuktikan pesannya terkirim, juga kalau jawaban WAHA tidak sampai.
 		_, err := tx.ExecContext(ctx, `UPDATE auto_replies SET status = 'sent', reason = '', sent_key = @key, updated_at = @now
 			WHERE status = 'uncertain' AND server = @server AND session = @session AND trim(body) = trim(@body)
@@ -482,6 +529,9 @@ func (s *Store) HumanReplied(ctx context.Context, wahaID string, contact string,
 			return false, err
 		}
 		return false, tx.Commit()
+	}
+	if src != SourceManualCS && src != SourceExternal {
+		return false, nil // mesin atau template; unknown ditahan di FinishWrite dan ClaimSend
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE auto_replies SET handled = 1, updated_at = @now WHERE status IN ('handover','uncertain') AND handled = 0
 		AND server = @server AND session = @session AND (contact = @contact OR chat_id = @chat) AND last_ts <= @ts`, args...); err != nil {
@@ -508,7 +558,7 @@ func (s *Store) HumanReplied(ctx context.Context, wahaID string, contact string,
 		// Tetap tidak dibalas (lihat lastHumanAt), tapi chat pribadi tidak perlu masuk daftar jeda.
 		return false, tx.Commit()
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO auto_reply_pauses (server, session, contact, until, reason, updated_at) VALUES (@server, @session, @contact, @until, 'CS membalas sendiri.', @now)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO auto_reply_pauses (server, session, contact, until, reason, updated_at) VALUES (@server, @session, @contact, @until, '`+PauseHuman+`', @now)
 		ON CONFLICT (server, session, contact) DO UPDATE SET updated_at = @now,
 			reason = CASE WHEN until = -1 OR until > excluded.until THEN reason ELSE excluded.reason END,
 			until = CASE WHEN until = -1 THEN -1 ELSE MAX(until, excluded.until) END`,
@@ -550,6 +600,8 @@ type Reply struct {
 	SentAt    int64    `json:"sent_at,omitempty"`
 	CreatedAt int64    `json:"created_at"`
 	UpdatedAt int64    `json:"updated_at"`
+	// Trace: hanya diisi app.ReplyHistory.
+	Trace []Trace `json:"trace,omitempty"`
 }
 
 const replyCols = `j.id, j.server, j.session, j.chat_id, j.contact, COALESCE(j.lead_id, 0), COALESCE((SELECT name FROM leads WHERE leads.id = j.lead_id), ''),
@@ -628,6 +680,10 @@ func (s *Store) SettleReplies(ctx context.Context, now time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `UPDATE auto_replies SET status = 'uncertain', reason = 'Pengiriman terhenti; cek chatnya.' WHERE status = 'sending' AND updated_at < ?`, stuck); err != nil {
 		return err
 	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE auto_replies AS j SET status = 'review', reason = @why, updated_at = @now WHERE status = 'ready' AND `+unknownOut,
+		sql.Named("why", ReplyUnknown), sql.Named("now", now.Unix())); err != nil {
+		return err
+	}
 	_, err = s.db.ExecContext(ctx, `UPDATE auto_replies AS j SET status = 'review', reason = 'Mode sekarang Tinjau dulu.', updated_at = ? WHERE status = 'ready'
 		AND EXISTS (SELECT 1 FROM auto_reply_numbers n WHERE n.server = j.server AND n.session = j.session AND n.auto = 0)`, now.Unix())
 	return err
@@ -696,10 +752,12 @@ func (s *Store) RequeueReply(ctx context.Context, j *Reply, due time.Time) error
 // berubah selagi AI menulis (pesan baru, ambil alih, dimatikan); hasilnya
 // dibuang.
 func (s *Store) FinishWrite(ctx context.Context, j *Reply, to, reason string, now time.Time) (bool, error) {
-	status := `CASE WHEN ? != 'ready' THEN ?
+	status := `CASE WHEN @to != 'ready' THEN @to WHEN (SELECT ` + unknownOut + ` FROM auto_replies j WHERE j.id = auto_replies.id) THEN 'review'
 		WHEN (SELECT auto FROM auto_reply_numbers n WHERE n.server = auto_replies.server AND n.session = auto_replies.session) = 1 THEN 'ready' ELSE 'review' END`
-	done, err := s.changed(ctx, `UPDATE auto_replies SET status = `+status+`, reason = ?, body = ?, persona = ?, provider = ?, model = ?, error = ?, updated_at = ?
-		WHERE id = ? AND rev = ? AND status = 'writing'`, to, to, reason, j.Body, j.Persona, j.Provider, j.Model, j.Error, now.Unix(), j.ID, j.Rev)
+	done, err := s.changed(ctx, `UPDATE auto_replies SET status = `+status+`, reason = CASE WHEN @to = 'ready' AND (SELECT `+unknownOut+` FROM auto_replies j WHERE j.id = auto_replies.id) THEN @unknown ELSE @reason END,
+		body = @body, persona = @persona, provider = @provider, model = @model, error = @error, updated_at = @now
+		WHERE id = @id AND rev = @rev AND status = 'writing'`, sql.Named("to", to), sql.Named("reason", reason), sql.Named("unknown", ReplyUnknown), sql.Named("body", j.Body), sql.Named("persona", j.Persona),
+		sql.Named("provider", j.Provider), sql.Named("model", j.Model), sql.Named("error", j.Error), sql.Named("now", now.Unix()), sql.Named("id", j.ID), sql.Named("rev", j.Rev))
 	if err != nil || !done || to != ReplyHandover {
 		return done, err
 	}
@@ -739,7 +797,7 @@ func (s *Store) SendableReplies(ctx context.Context) ([]Reply, error) {
 // antarbalasan di nomor yang sama.
 func (s *Store) ClaimSend(ctx context.Context, id int64, gap time.Duration, now time.Time) (bool, error) {
 	return s.changed(ctx, `UPDATE auto_replies AS j SET status = 'sending', reason = '', sent_at = @now, updated_at = @now
-		WHERE j.id = @id AND j.contact NOT LIKE '%@%' AND (j.status = 'approved' OR (j.status = 'ready' AND
+		WHERE j.id = @id AND j.contact NOT LIKE '%@%' AND (j.status = 'approved' OR (j.status = 'ready' AND NOT `+unknownOut+` AND
 			EXISTS (SELECT 1 FROM auto_reply_numbers n WHERE n.server = j.server AND n.session = j.session AND n.auto = 1)))
 		AND NOT EXISTS (SELECT 1 FROM auto_replies o WHERE o.server = j.server AND o.session = j.session AND o.id != j.id
 			AND (o.status = 'sending' OR o.sent_at > @now - @gap))
@@ -799,7 +857,7 @@ func (s *Store) CountAutoReplies(ctx context.Context, server, session, contact s
 
 // ChatMessages: pesan di satu chat yang belum tersambung ke leads mana pun.
 func (s *Store) ChatMessages(ctx context.Context, server, session, chatID string) (map[string]Message, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, from_me, body, ts FROM messages WHERE server = ? AND session = ? AND chat_id = ? AND lead_id IS NULL`, server, session, chatID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, from_me, body, ts, message_source FROM messages WHERE server = ? AND session = ? AND chat_id = ? AND lead_id IS NULL`, server, session, chatID)
 	if err != nil {
 		return nil, err
 	}
@@ -808,7 +866,7 @@ func (s *Store) ChatMessages(ctx context.Context, server, session, chatID string
 	for rows.Next() {
 		m := Message{Server: server, Session: session, ChatID: chatID}
 		var id string
-		if err := rows.Scan(&id, &m.FromMe, &m.Body, &m.TS); err != nil {
+		if err := rows.Scan(&id, &m.FromMe, &m.Body, &m.TS, &m.Source); err != nil {
 			return nil, err
 		}
 		out[strings.TrimPrefix(id, server+"|"+session+"|")] = m
@@ -826,6 +884,7 @@ func (s *Store) PurgeReplies(ctx context.Context, now time.Time, keep time.Durat
 	}{
 		{`DELETE FROM auto_reply_seen WHERE ts < ?`, []any{now.AddDate(0, 0, -2).Unix()}},
 		{`DELETE FROM auto_reply_skips WHERE ts < ?`, []any{now.AddDate(0, 0, -40).Unix()}},
+		{`DELETE FROM auto_reply_trace WHERE ts < ?`, []any{now.AddDate(0, 0, -40).Unix()}},
 		{`DELETE FROM machine_sends WHERE sent_at < ?`, []any{now.AddDate(0, 0, -40).Unix()}},
 		{`DELETE FROM auto_reply_pauses WHERE until != -1 AND until < ? AND resumed_at < ?`, []any{week, now.AddDate(0, 0, -40).Unix()}},
 		{`DELETE FROM auto_replies WHERE status NOT IN ` + replyOpen + ` AND status != 'sending' AND updated_at < ?`, []any{now.Add(-keep).Unix()}},
@@ -842,19 +901,20 @@ func (s *Store) PurgeReplies(ctx context.Context, now time.Time, keep time.Durat
 // simulasi.
 func (s *Store) ReplyContactBlocks(ctx context.Context, n ReplyNumber, l *Lead, now time.Time) ([]string, error) {
 	out := []string{}
-	var stop, leads, paused, human, number bool
+	var stop, leads, tests, paused, human, number bool
 	err := s.db.QueryRowContext(ctx, `SELECT j.contact IN (SELECT phone FROM opt_outs),
-		@audience = 'semua' OR EXISTS (SELECT 1 FROM leads l WHERE l.id = j.lead_id AND (l.source != 'whatsapp_masuk' OR l.status IN ('minat','deal'))),
+		@audience = 'semua' OR (`+testMode+` AND `+testContact+`) OR EXISTS (SELECT 1 FROM leads l WHERE l.id = j.lead_id AND (l.source != 'whatsapp_masuk' OR l.status IN ('minat','deal'))),
+		`+testMode+` AND NOT `+testContact+`,
 		EXISTS (SELECT 1 FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact = j.contact AND (p.until = -1 OR p.until > @now)),
 		`+lastHumanAt+` > 0,
 		EXISTS (SELECT 1 FROM auto_reply_pauses p WHERE p.server = j.server AND p.session = j.session AND p.contact = '' AND (p.until = -1 OR p.until > @now))
 		FROM (SELECT @server AS server, @session AS session, @contact AS contact, @contact || '@c.us' AS chat_id, @lead AS lead_id) j`,
 		sql.Named("audience", n.Audience), sql.Named("server", n.Server), sql.Named("session", n.Session), sql.Named("contact", l.Phone),
-		sql.Named("lead", l.ID), sql.Named("now", now.Unix())).Scan(&stop, &leads, &paused, &human, &number)
+		sql.Named("lead", l.ID), sql.Named("now", now.Unix())).Scan(&stop, &leads, &tests, &paused, &human, &number)
 	for _, b := range []struct {
 		on   bool
 		code string
-	}{{number, "nomor_dijeda"}, {paused, "dijeda"}, {human && !paused, "cs"}, {stop, "stop"}, {!leads, "bukan_leads"}} {
+	}{{number, "nomor_dijeda"}, {paused, "dijeda"}, {human && !paused, "cs"}, {stop, "stop"}, {tests, "mode_tes"}, {!leads && !tests, "bukan_leads"}} {
 		if b.on {
 			out = append(out, b.code)
 		}

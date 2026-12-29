@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/sodikinnaa/waha-leads/internal/phone"
 	"github.com/sodikinnaa/waha-leads/internal/store"
 )
 
@@ -24,11 +26,23 @@ type ReplyConfig struct {
 	MaxPerDay  int `json:"max_per_day"`
 	// AIPerDay: batas permintaan AI per hari untuk semua nomor.
 	AIPerDay int `json:"ai_per_day"`
+	// TestMode: hanya TestPhones yang dibalas, juga kalau bukan leads. STOP, jeda,
+	// dan semua batas tetap berlaku.
+	TestMode   bool     `json:"test_mode"`
+	TestPhones []string `json:"test_phones"`
+}
+
+// testing: nomor ini sedang dipakai mencoba.
+func (c ReplyConfig) testing(phone string) bool {
+	return c.TestMode && slices.Contains(c.TestPhones, phone)
 }
 
 func (a *App) ReplyConfig(ctx context.Context) (ReplyConfig, error) {
 	cfg := ReplyConfig{HumanPauseMinutes: 720, MaxPerHour: 10, MaxPerDay: 30, AIPerDay: 300}
 	_, err := a.Store.GetSetting(ctx, store.ReplyKey, &cfg)
+	if cfg.TestPhones == nil {
+		cfg.TestPhones = []string{}
+	}
 	return cfg, err
 }
 
@@ -39,6 +53,8 @@ type ReplyChange struct {
 	MaxPerHour        *int               `json:"max_per_hour"`
 	MaxPerDay         *int               `json:"max_per_day"`
 	AIPerDay          *int               `json:"ai_per_day"`
+	TestMode          *bool              `json:"test_mode"`
+	TestPhones        *[]string          `json:"test_phones"`
 	Number            *ReplyNumberChange `json:"number"`
 }
 
@@ -100,6 +116,12 @@ func (a *App) planReply(ctx context.Context, ch ReplyChange) (before, after repl
 	setIf(&c.MaxPerHour, ch.MaxPerHour)
 	setIf(&c.MaxPerDay, ch.MaxPerDay)
 	setIf(&c.AIPerDay, ch.AIPerDay)
+	setIf(&c.TestMode, ch.TestMode)
+	if ch.TestPhones != nil {
+		if c.TestPhones, err = cleanPhones(*ch.TestPhones); err != nil {
+			return fail(err)
+		}
+	}
 	switch {
 	case c.HumanPauseMinutes < 10 || c.HumanPauseMinutes > 30*24*60:
 		return fail(errors.New("jeda setelah CS membalas antara 10 menit dan 30 hari"))
@@ -178,6 +200,29 @@ func (a *App) planReplyNumber(ctx context.Context, st *replyState, ch ReplyNumbe
 	return n, nil
 }
 
+// maxTestPhones: daftar nomor testing sengaja pendek.
+const maxTestPhones = 20
+
+func cleanPhones(in []string) ([]string, error) {
+	out := []string{}
+	for _, s := range in {
+		if strings.TrimSpace(s) == "" {
+			continue
+		}
+		n, err := phone.Normalize(s)
+		if err != nil {
+			return nil, fmt.Errorf("nomor testing %q: %w", strings.TrimSpace(s), err)
+		}
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	if len(out) > maxTestPhones {
+		return nil, fmt.Errorf("nomor testing maksimal %d", maxTestPhones)
+	}
+	return out, nil
+}
+
 func armed(n store.ReplyNumber) bool { return n.Enabled && n.Auto }
 
 // sendsMore: setelah perubahan ini ada pesan yang bisa terkirim tanpa ditinjau
@@ -199,7 +244,14 @@ func sendsMore(before, after replyState) bool {
 			return true
 		}
 	}
-	return any && after.Config.Enabled && !before.Config.Enabled
+	if !any || !after.Config.Enabled {
+		return false
+	}
+	if !before.Config.Enabled || before.Config.TestMode && !after.Config.TestMode {
+		return true
+	}
+	// Nomor testing dibalas walau bukan leads, jadi tiap tambahan disetujui dulu.
+	return after.Config.TestMode && slices.ContainsFunc(after.Config.TestPhones, func(p string) bool { return !before.Config.testing(p) })
 }
 
 // replyEffects menjelaskan nomor yang akan mengirim otomatis.
@@ -214,7 +266,9 @@ func (a *App) replyEffects(ctx context.Context, st replyState) []string {
 			name = p.Name
 		}
 		who := "leads saja"
-		if n.Audience == store.AudienceAll {
+		if st.Config.TestMode {
+			who = fmt.Sprintf("hanya %d nomor testing (%s)", len(st.Config.TestPhones), strings.Join(st.Config.TestPhones, ", "))
+		} else if n.Audience == store.AudienceAll {
 			who = "SEMUA orang yang chat, termasuk chat pribadi"
 		}
 		out = append(out, fmt.Sprintf("Nomor %s/%s membalas %s secara otomatis TANPA ditinjau, memakai persona %q, %d detik setelah pesan terakhir, jam %02d-%02d WIB.",
@@ -245,7 +299,7 @@ func (a *App) ConfigureReply(ctx context.Context, ch ReplyChange, confirmed bool
 }
 
 func (a *App) saveReply(ctx context.Context, before, after replyState, n *store.ReplyNumber) error {
-	if after.Config != before.Config {
+	if !reflect.DeepEqual(after.Config, before.Config) {
 		if err := a.Store.SetSetting(ctx, store.ReplyKey, after.Config); err != nil {
 			return err
 		}
@@ -699,7 +753,7 @@ func (a *App) TestReply(ctx context.Context, in ReplyTestInput) (*ReplyTest, err
 			}
 			for _, c := range codes {
 				out.Blockers = append(out.Blockers, store.ReplyBlocks[c])
-				private = private || c == "bukan_leads" || c == "stop"
+				private = private || c == "bukan_leads" || c == "stop" || c == "mode_tes"
 			}
 		}
 	}
@@ -715,9 +769,9 @@ func (a *App) TestReply(ctx context.Context, in ReplyTestInput) (*ReplyTest, err
 	if err != nil {
 		return nil, err
 	}
-	msgs := []store.Message{}
+	msgs, fresh := []store.Message{}, false
 	if l.ID > 0 {
-		if msgs, err = a.Store.LeadMessages(ctx, l.ID, 30); err != nil {
+		if msgs, fresh, err = a.replyContext(ctx, cfg, &store.Reply{Server: acc[0], Session: acc[1], Contact: l.Phone, FirstTS: a.now().Unix()}, l.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -728,7 +782,7 @@ func (a *App) TestReply(ctx context.Context, in ReplyTestInput) (*ReplyTest, err
 	msgs = append(msgs, store.Message{Body: in.Message, TS: since})
 	d, err := a.composeReply(ctx, aiCall{Purpose: usageReplyTest, Track: func(u store.AIUsage) {
 		out.AICalled, out.TokensIn, out.TokensOut, out.LatencyMS = true, out.TokensIn+u.TokensIn, out.TokensOut+u.TokensOut, out.LatencyMS+u.Latency.Milliseconds()
-	}}, prov, p, l, msgs, since)
+	}}, prov, p, l, msgs, since, fresh)
 	if err != nil {
 		return nil, err
 	}

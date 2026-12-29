@@ -612,7 +612,7 @@ func (a *App) sendFollowUp(ctx context.Context, f *store.FollowUp, cfg FollowUpC
 		fail("ditunda: " + err.Error())
 		return true, false
 	}
-	a.markAutoSend(prev.ConfirmCode)
+	a.markAutoSend(prev.ConfirmCode, store.SourceFollowUp)
 	// Ditandai dulu: kalau server mati di tengah jalan, tidak dikirim dobel, dan
 	// sejak ini isinya tidak bisa diubah lagi. Modenya ikut dicek di sini.
 	if moved, err := a.Store.ClaimFollowUp(ctx, f.ID, a.now()); err != nil || !moved {

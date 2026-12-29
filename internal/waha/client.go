@@ -208,6 +208,9 @@ type Message struct {
 	FromMe    bool   `json:"fromMe"`
 	Body      string `json:"body"`
 	HasMedia  bool   `json:"hasMedia"`
+	// Source: "app" (dikirim dari HP atau WhatsApp Web) atau "api". Hanya berarti
+	// di webhook pesan keluar; di riwayat WAHA mengisinya "app" untuk semua pesan.
+	Source string `json:"source"`
 	// Media: jenis dan nama medianya; URL-nya kosong kalau belum diunduh.
 	Media *MediaInfo `json:"media"`
 }

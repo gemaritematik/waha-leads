@@ -173,7 +173,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + quickReplySchema + deletedChatSchema + followUpSchema + insightSchema + autoReplySchema + monitorSchema); err != nil {
+	if _, err := db.Exec(schema + quickReplySchema + deletedChatSchema + followUpSchema + insightSchema + autoReplySchema + monitorSchema + sourceSchema + traceSchema); err != nil {
 		return nil, fmt.Errorf("migrasi database: %w", err)
 	}
 	if err := migrateLeadAccount(db); err != nil {
@@ -190,6 +190,9 @@ func Open(path string) (*Store, error) {
 	}
 	if err := migrateFollowUps(db); err != nil {
 		return nil, fmt.Errorf("migrasi draft follow up: %w", err)
+	}
+	if err := migrateSources(db, time.Now()); err != nil {
+		return nil, fmt.Errorf("migrasi asal pesan: %w", err)
 	}
 	return &Store{db: db}, nil
 }
@@ -692,6 +695,9 @@ type Message struct {
 	File *Attachment `json:"file,omitempty"`
 	// Key: bagian unik ID pesan WAHA, untuk membuang pesan dobel.
 	Key string `json:"-"`
+	// Source: asal pesan keluar (lihat SourceManualCS dst.). Saat mencatat, ini
+	// petunjuk dari pemanggil; catatan kiriman sendiri tetap menang.
+	Source string `json:"message_source,omitempty"`
 }
 
 // RecordMessage menyimpan pesan dari webhook dan memperbarui leads yang
@@ -707,7 +713,7 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 	defer tx.Rollback()
 
 	key := waha.MessageKey(wahaID)
-	var known bool
+	var known, upgraded bool
 	var oldID string
 	var oldLead sql.NullInt64
 	err = tx.QueryRowContext(ctx, `SELECT id, lead_id FROM messages
@@ -717,6 +723,21 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 		known = true
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
+	}
+
+	m.Key = key
+	if !m.FromMe {
+		m.Source = ""
+	} else if m.Source, err = classify(ctx, tx, phone, m); err != nil {
+		return nil, err
+	}
+	if known && m.Source != "" && m.Source != SourceUnknown {
+		// Tadinya tercatat dari riwayat, yang tidak menyebut pengirimnya.
+		if r, err := tx.ExecContext(ctx, `UPDATE messages SET message_source = ? WHERE id = ? AND message_source IN ('', 'unknown')`, m.Source, oldID); err != nil {
+			return nil, err
+		} else if n, _ := r.RowsAffected(); n > 0 {
+			upgraded = true
+		}
 	}
 
 	var leadID sql.NullInt64
@@ -747,6 +768,11 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 			leadID = sql.NullInt64{Int64: id, Valid: true}
 		}
 		if known && leadID.Valid && oldLead == leadID {
+			if upgraded {
+				if err := tx.Commit(); err != nil {
+					return nil, err
+				}
+			}
 			tx.Rollback() // hanya ada satu koneksi database
 			return s.GetLead(ctx, leadID.Int64)
 		}
@@ -773,9 +799,9 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 	case known && !leadID.Valid:
 		// Nomornya kali ini tidak terbaca, tapi pesannya sudah ada di leads-nya.
 	default:
-		_, err = tx.ExecContext(ctx, `INSERT INTO messages (id, lead_id, server, session, chat_id, from_me, body, ts, msg_key)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
-			m.Server+"|"+m.Session+"|"+wahaID, leadID, m.Server, m.Session, m.ChatID, m.FromMe, m.Body, m.TS, key)
+		_, err = tx.ExecContext(ctx, `INSERT INTO messages (id, lead_id, server, session, chat_id, from_me, body, ts, msg_key, message_source)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+			m.Server+"|"+m.Session+"|"+wahaID, leadID, m.Server, m.Session, m.ChatID, m.FromMe, m.Body, m.TS, key, m.Source)
 	}
 	if err != nil {
 		return nil, err
@@ -791,7 +817,7 @@ func (s *Store) RecordMessage(ctx context.Context, wahaID, phone string, m Messa
 
 // LeadMessages: pesan terakhir sebuah leads, urut lama ke baru.
 func (s *Store) LeadMessages(ctx context.Context, leadID int64, limit int) ([]Message, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, server, session, chat_id, from_me, body, ts FROM
+	rows, err := s.db.QueryContext(ctx, `SELECT id, server, session, chat_id, from_me, body, ts, message_source FROM
 		(SELECT * FROM messages WHERE lead_id = ? ORDER BY ts DESC LIMIT ?) ORDER BY ts`, leadID, limit)
 	if err != nil {
 		return nil, err
@@ -804,7 +830,7 @@ func (s *Store) LeadMessages(ctx context.Context, leadID int64, limit int) ([]Me
 			m  Message
 			id string
 		)
-		if err := rows.Scan(&id, &m.Server, &m.Session, &m.ChatID, &m.FromMe, &m.Body, &m.TS); err != nil {
+		if err := rows.Scan(&id, &m.Server, &m.Session, &m.ChatID, &m.FromMe, &m.Body, &m.TS, &m.Source); err != nil {
 			return nil, err
 		}
 		// id = "server|session|idWAHA"

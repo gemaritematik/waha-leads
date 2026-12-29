@@ -34,13 +34,13 @@ func auditTools(a *app.App, actor string, tools func(name string) *server.Server
 			}
 			var target []string
 			args := req.GetArguments()
-			for _, k := range []string{"lead_id", "server", "session", "to", "name"} {
+			for _, k := range []string{"lead_id", "reply_id", "server", "session", "to", "name"} {
 				if v, ok := args[k]; ok && fmt.Sprint(v) != "" {
 					target = append(target, fmt.Sprintf("%s=%v", k, v))
 				}
 			}
 			detail := ""
-			if name == "send_message" || name == "delete_session" || strings.HasPrefix(name, "configure_") || strings.HasPrefix(name, "toggle_") {
+			if name == "send_message" || name == "retry_auto_reply" || name == "delete_session" || strings.HasPrefix(name, "configure_") || strings.HasPrefix(name, "toggle_") {
 				detail = "pratinjau"
 				if req.GetBool("dry_run", false) {
 					detail = "simulasi"

@@ -141,7 +141,7 @@ const followStatus = (): FollowUpStatus => ({
   recent: followDrafts.filter((d) => ["sent", "discarded", "uncertain"].includes(d.status)),
   draft_today: 3,
 });
-let replyCfg: ReplyConfig = { enabled: false, human_pause_minutes: 720, max_per_hour: 10, max_per_day: 30, ai_per_day: 300 };
+let replyCfg: ReplyConfig = { enabled: false, human_pause_minutes: 720, max_per_hour: 10, max_per_day: 30, ai_per_day: 300, test_mode: false, test_phones: [] };
 const mockReplyNumber = (session: string, phone: string, extra: Partial<ReplyNumber> = {}): ReplyNumber => ({
   server: "vps1", session, phone, enabled: false, auto: false, persona_id: 0, persona: "", audience: "leads", delay_seconds: 20, max_wait_seconds: 90, start_hour: 0, end_hour: 24, active: false, sent_today: 0, ...extra,
 });
@@ -743,7 +743,8 @@ export const mockApi: Api = {
       const old = replyNumbers.find((o) => o.session === n.session)!;
       return !(old.enabled && old.auto) || (old.audience === "leads" && n.audience === "semua");
     });
-    if (!confirm && (more || (armed.length > 0 && cfg.enabled && !replyCfg.enabled))) {
+    const tests = cfg.test_mode ? cfg.test_phones.filter((p) => !(replyCfg.test_mode && replyCfg.test_phones.includes(p))) : [];
+    if (!confirm && (more || (armed.length > 0 && cfg.enabled && ((replyCfg.test_mode && !cfg.test_mode) || tests.length > 0)) || (armed.length > 0 && cfg.enabled && !replyCfg.enabled))) {
       throw "CONFIRM_AUTO:" + armed.map((n) => `Nomor ${n.session} membalas ${n.audience === "semua" ? "SEMUA orang yang chat, termasuk chat pribadi" : "leads saja"} secara otomatis TANPA ditinjau.`).join("\n");
     }
     replyCfg = cfg;
@@ -766,6 +767,12 @@ export const mockApi: Api = {
   DiscardReply: async (id) => {
     replies = replies.map((r) => (r.id === id ? { ...r, handled: true, status: r.status === "review" ? "discarded" : r.status, reason: r.status === "review" ? "Dibuang admin." : r.reason } : r));
     await wait(null);
+  },
+  RetryAutoReply: async (id, code) => {
+    await wait(null);
+    if (!code) return { reply_id: id, queued: false, reply: "Halo, alamat kami di Jl. Contoh 1. Mau dibantu daftar?", result: "siap", confirm_code: "contoh" };
+    replies = replies.map((r) => (r.id === id ? { ...r, status: "sent", manual: true, handled: false, reason: "", error: undefined, body: "Halo, alamat kami di Jl. Contoh 1. Mau dibantu daftar?", sent_at: now } : r));
+    return { reply_id: id, queued: true, result: "disetujui" };
   },
   AutoReplyHistory: (before) => wait({ entries: before ? [] : replies.filter((r) => ["sent", "handover", "discarded", "uncertain"].includes(r.status)) }),
   TestAutoReply: (i) =>
