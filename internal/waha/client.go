@@ -208,6 +208,24 @@ type Message struct {
 	FromMe    bool   `json:"fromMe"`
 	Body      string `json:"body"`
 	HasMedia  bool   `json:"hasMedia"`
+	// Media: jenis dan nama medianya; URL-nya kosong kalau belum diunduh.
+	Media *MediaInfo `json:"media"`
+}
+
+// MediaType: jenis media ("image/jpeg"), kosong kalau tidak ada atau tidak diketahui.
+func (m Message) MediaType() string {
+	if m.Media == nil {
+		return ""
+	}
+	return m.Media.Mimetype
+}
+
+// MediaName: nama file asli dokumen, kosong kalau tidak ada.
+func (m Message) MediaName() string {
+	if m.Media == nil {
+		return ""
+	}
+	return m.Media.Filename
 }
 
 // ChatID mengembalikan chat lawan bicara dari sebuah pesan.

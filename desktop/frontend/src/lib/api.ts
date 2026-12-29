@@ -295,6 +295,11 @@ export interface InboxMessage {
   body: string;
   ts: number;
   has_media: boolean;
+  /** Mis. "image/jpeg"; kosong kalau WAHA tidak memberitahunya. */
+  media_type?: string;
+  media_name?: string;
+  /** Chat asal pesan, kalau berbeda dari chat yang dibuka. */
+  chat_id?: string;
   file?: Attachment;
   /** Pengirim, hanya untuk pesan masuk di grup. Nama dan nomor bisa kosong. */
   sender_id?: string;
@@ -686,6 +691,8 @@ export interface Api {
   /** Hapus dari dashboard saja; WhatsApp di HP tidak berubah. */
   DeleteChat(server: string, session: string, chat: string): Promise<void>;
   InboxMessages(server: string, session: string, chat: string): Promise<InboxRoom>;
+  /** URL isi media satu pesan (blob: atau data:); lepaskan dengan URL.revokeObjectURL. */
+  InboxMedia(server: string, session: string, chat: string, id: string): Promise<{ url: string; type: string }>;
 }
 
 declare global {
@@ -707,6 +714,7 @@ function desktopApi(app: Api): Api {
     PrepareSavedFile(to: string, caption: string, server: string, session: string, id: string): Promise<SendPreview>;
     AddSavedFile(label: string, name: string, data: string): Promise<SavedFile>;
     FileData(id: string): Promise<{ mimetype: string; data: string }>;
+    MediaData(server: string, session: string, chat: string, id: string): Promise<{ mimetype: string; data: string }>;
   };
   const base64 = async (file: File) => {
     const url = await new Promise<string>((resolve, reject) => {
@@ -729,6 +737,10 @@ function desktopApi(app: Api): Api {
     async FileURL(id) {
       const f = await go.FileData(id);
       return `data:${f.mimetype};base64,${f.data}`;
+    },
+    async InboxMedia(server, session, chat, id) {
+      const f = await go.MediaData(server, session, chat, id);
+      return { url: `data:${f.mimetype};base64,${f.data}`, type: f.mimetype };
     },
   };
 }

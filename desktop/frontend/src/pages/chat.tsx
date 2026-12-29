@@ -133,7 +133,7 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
               onReload={() => void room.load(sel)}
               onDelete={() => setDeleting(sel)}
             />
-            <MessageList messages={room.messages} group={group} loading={room.loading} error={room.error} stick={room.stick} />
+            <MessageList key={room.key} messages={room.messages} source={sel} group={group} loading={room.loading} error={room.error} stick={room.stick} />
             {group && (
               <div className="shrink-0 border-t border-l border-line bg-paper px-4 py-3 text-center text-sm text-ink-3">
                 Grup hanya bisa dibaca di sini.

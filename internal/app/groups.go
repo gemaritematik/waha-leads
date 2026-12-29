@@ -108,7 +108,7 @@ func (a *App) groupMessages(ctx context.Context, acc Account, chatID string, lim
 	out := make([]InboxMessage, 0, len(msgs))
 	for i := len(msgs) - 1; i >= 0; i-- { // WAHA: terbaru dulu
 		m := msgs[i]
-		r := InboxMessage{ID: m.ID, FromMe: m.FromMe, Body: m.Body, TS: m.Timestamp, HasMedia: m.HasMedia}
+		r := InboxMessage{ID: m.ID, FromMe: m.FromMe, Body: m.Body, TS: m.Timestamp, HasMedia: m.HasMedia, MediaType: m.MediaType(), MediaName: m.MediaName()}
 		if !m.FromMe {
 			id, pn, name := m.Sender()
 			r.SenderID = id

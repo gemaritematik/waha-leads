@@ -104,6 +104,28 @@ function fileURL(id: string): Promise<string> {
   return p;
 }
 
+/** Isi media satu pesan. Tidak disimpan di sini; browser menyimpannya di cache HTTP. */
+async function mediaURL(path: string): Promise<{ url: string; type: string }> {
+  const tok = localStorage.getItem(TOKEN_KEY);
+  if (!tok) throw SESSION_EXPIRED;
+  let resp: Response;
+  try {
+    resp = await fetch(path, { headers: { Authorization: `Bearer ${tok}` } });
+  } catch {
+    throw "Server tidak bisa dihubungi. Cek koneksi internet.";
+  }
+  if (resp.status === 401) {
+    dropToken(tok);
+    throw SESSION_EXPIRED;
+  }
+  if (!resp.ok) {
+    const e = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw e.error || `Server membalas ${resp.status}`;
+  }
+  const blob = await resp.blob();
+  return { url: URL.createObjectURL(blob), type: blob.type };
+}
+
 export const webApi: Api = {
   async GetSettings() {
     return { baseUrl: location.origin, username: localStorage.getItem(USER_KEY) || "admin" };
@@ -247,6 +269,8 @@ export const webApi: Api = {
   DeleteChat: (server, session, chat) =>
     request("DELETE", `/api/inbox/chats?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}`),
   InboxGroups: (server, session) => request("GET", `/api/inbox/groups?server=${enc(server)}&session=${enc(session)}`),
+  InboxMedia: (server, session, chat, id) =>
+    mediaURL(`/api/inbox/media?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}&id=${enc(id)}`),
   InboxMessages: (server, session, chat) =>
     request("GET", `/api/inbox/messages?server=${enc(server)}&session=${enc(session)}&chat=${enc(chat)}&limit=100`),
 };

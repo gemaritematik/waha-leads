@@ -3,17 +3,21 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
 import type { InboxMessage } from "@/lib/api";
 import { Bubble } from "./bubble";
+import type { MediaSource } from "./media";
 import { senderName } from "./identity";
 import { dayLabel, dayOf } from "./time";
 
 export function MessageList({
   messages,
+  source,
   group = false,
   loading,
   error,
   stick,
 }: {
   messages: InboxMessage[];
+  /** Chat yang dibuka, untuk mengambil media pesannya. */
+  source: MediaSource;
   /** Grup: tampilkan nama pengirim di awal tiap rangkaian pesannya. */
   group?: boolean;
   loading: boolean;
@@ -22,12 +26,24 @@ export function MessageList({
   stick: MutableRefObject<boolean>;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
 
   // Gulir ke bawah saat chat dibuka atau pesan baru masuk (kalau memang di bawah).
   useEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [messages, stick]);
+
+  // Gambar yang selesai dimuat menambah tinggi: tetap di bawah kalau memang di bawah.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !content.current) return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(content.current);
+    return () => ro.disconnect();
+  }, [stick]);
 
   return (
     <div
@@ -47,6 +63,7 @@ export function MessageList({
       {!loading && !error && !messages.length && (
         <div className="py-10 text-center text-ink-3">Belum ada pesan di chat ini.</div>
       )}
+      <div ref={content}>
       {messages.map((m, i) => {
         const prev = messages[i - 1];
         const newDay = !prev || dayOf(prev.ts) !== dayOf(m.ts);
@@ -60,10 +77,11 @@ export function MessageList({
                 </span>
               </div>
             )}
-            <Bubble m={m} first={first} sender={group && first && !m.from_me ? senderName(m) : undefined} />
+            <Bubble m={m} source={source} first={first} sender={group && first && !m.from_me ? senderName(m) : undefined} />
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

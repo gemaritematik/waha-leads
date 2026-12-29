@@ -1,10 +1,11 @@
-import { Check, Image } from "lucide-react";
+import { Check } from "lucide-react";
 import { AttachmentView } from "@/components/attachment";
 import type { InboxMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { MediaView, type MediaSource } from "./media";
 import { clock } from "./time";
 
-export function Bubble({ m, first, sender }: { m: InboxMessage; first: boolean; /** Nama pengirim di atas pesan (grup). */ sender?: string }) {
+export function Bubble({ m, source, first, sender }: { m: InboxMessage; source: MediaSource; first: boolean; /** Nama pengirim di atas pesan (grup). */ sender?: string }) {
   const mine = m.from_me;
   return (
     <div className={cn("flex px-[6%]", mine ? "justify-end" : "justify-start", first ? "mt-2.5" : "mt-0.5")}>
@@ -22,11 +23,7 @@ export function Bubble({ m, first, sender }: { m: InboxMessage; first: boolean; 
           </div>
         )}
         {m.file && <AttachmentView file={m.file} />}
-        {m.has_media && !m.file && (
-          <div className="mb-0.5 flex items-center gap-1.5 text-ink-3 italic">
-            <Image className="size-3.5" aria-hidden /> Media (buka di HP)
-          </div>
-        )}
+        {m.has_media && !m.file && <MediaView m={m} source={source} />}
         {m.body && (
           <span className="selectable text-[14px] leading-[19px] break-words whitespace-pre-wrap text-ink">{m.body}</span>
         )}
