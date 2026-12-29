@@ -226,9 +226,17 @@ type ChatOverview struct {
 
 // GET /api/{session}/chats/overview?limit=N
 func (c *Client) ChatsOverview(ctx context.Context, session string, limit int) ([]ChatOverview, error) {
+	return c.ChatsOverviewPage(ctx, session, limit, 0)
+}
+
+// ChatsOverviewPage: seperti ChatsOverview, mulai dari urutan ke-offset.
+func (c *Client) ChatsOverviewPage(ctx context.Context, session string, limit, offset int) ([]ChatOverview, error) {
+	q := url.Values{"limit": {fmt.Sprint(limit)}}
+	if offset > 0 {
+		q.Set("offset", fmt.Sprint(offset))
+	}
 	var out []ChatOverview
-	err := c.do(ctx, http.MethodGet, "/api/"+url.PathEscape(session)+"/chats/overview",
-		url.Values{"limit": {fmt.Sprint(limit)}}, nil, &out)
+	err := c.do(ctx, http.MethodGet, "/api/"+url.PathEscape(session)+"/chats/overview", q, nil, &out)
 	return out, err
 }
 
@@ -236,10 +244,22 @@ func (c *Client) ChatsOverview(ctx context.Context, session string, limit int) (
 // Urutan dari WAHA: terbaru dulu.
 func (c *Client) Messages(ctx context.Context, session, chatID string, limit int) ([]Message, error) {
 	var out []Message
-	err := c.do(ctx, http.MethodGet,
-		"/api/"+url.PathEscape(session)+"/chats/"+url.PathEscape(chatID)+"/messages",
-		url.Values{"limit": {fmt.Sprint(limit)}, "downloadMedia": {"false"}}, nil, &out)
+	err := c.messages(ctx, session, chatID, limit, &out)
 	return out, err
+}
+
+// GET /api/{session}/chats/{chatId}/messages, seperti Messages, dengan data
+// pengirim untuk chat grup.
+func (c *Client) GroupMessages(ctx context.Context, session, chatID string, limit int) ([]GroupMessage, error) {
+	var out []GroupMessage
+	err := c.messages(ctx, session, chatID, limit, &out)
+	return out, err
+}
+
+func (c *Client) messages(ctx context.Context, session, chatID string, limit int, out any) error {
+	return c.do(ctx, http.MethodGet,
+		"/api/"+url.PathEscape(session)+"/chats/"+url.PathEscape(chatID)+"/messages",
+		url.Values{"limit": {fmt.Sprint(limit)}, "downloadMedia": {"false"}}, nil, out)
 }
 
 // POST /api/sendText

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +48,9 @@ type fakeWAHA struct {
 	// hanya ada di SCAN_QR_CODE, seperti WAHA asli.
 	statuses  map[string]string
 	needStore bool // chat ditolak sampai store NOWEB sesi itu aktif
+	// overview: isi chats/overview, terbaru dulu (nil = daftar bawaan).
+	overview []map[string]any
+	lidAsks  map[string]int // berapa kali tiap @lid ditanyakan
 }
 
 func (f *fakeWAHA) handler(t *testing.T) http.Handler {
@@ -122,13 +126,28 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 			return
 		}
 		old := time.Now().Add(-30 * time.Hour).Unix()
-		json.NewEncoder(w).Encode([]map[string]any{
+		list := []map[string]any{
 			{"id": "6282222222222@c.us", "name": "Bimbel A", "lastMessage": map[string]any{"timestamp": old, "fromMe": false, "body": "berapa harganya?"}},
 			{"id": "6283333333333@c.us", "name": "Kursus B", "lastMessage": map[string]any{"timestamp": old, "fromMe": true, "body": "siap kak"}},
 			{"id": "123@g.us", "name": "Grup", "lastMessage": map[string]any{"timestamp": old, "fromMe": false, "body": "x"}},
-		})
+		}
+		f.mu.Lock()
+		if f.overview != nil {
+			list = f.overview
+		}
+		f.mu.Unlock()
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		list = list[min(offset, len(list)):]
+		json.NewEncoder(w).Encode(list[:min(limit, len(list))])
 	})
 	mux.HandleFunc("GET /api/{session}/lids/{lid}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		if f.lidAsks == nil {
+			f.lidAsks = map[string]int{}
+		}
+		f.lidAsks[r.PathValue("lid")]++
+		f.mu.Unlock()
 		pn := ""
 		if r.PathValue("lid") == "99887766@lid" {
 			pn = "6282222222222@c.us"
@@ -211,6 +230,24 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 				"120363415167558414@g.us": map[string]any{"subject": "All Sodikin Nomor"},
 				"99@g.us":                 map[string]any{"subject": "Sales"},
 			})
+			return
+		}
+		// POST /api/{session}/chats/overview: juga bentrok dengan /api/sessions/...
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/chats/overview") {
+			var body struct {
+				Pagination struct{ Limit int }
+				Filter     struct{ IDs []string }
+			}
+			json.NewDecoder(r.Body).Decode(&body)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			out := []map[string]any{}
+			for _, c := range f.overview {
+				if slices.Contains(body.Filter.IDs, c["id"].(string)) && len(out) < body.Pagination.Limit {
+					out = append(out, c)
+				}
+			}
+			json.NewEncoder(w).Encode(out)
 			return
 		}
 		t.Errorf("endpoint WAHA tak terduga: %s %s", r.Method, r.URL.Path)
@@ -2015,8 +2052,8 @@ func TestInbox(t *testing.T) {
 	if got, want := e.app.ChatLink(room.Lead.ID), fmt.Sprintf("https://leads.example.com/dashboard/#chat/%d", room.Lead.ID); got != want {
 		t.Fatalf("link chat: %q", got)
 	}
-	if code := call("GET", "/api/inbox/messages?server=vps1&session=nomor1&chat=123%40g.us", nil, nil); code != 400 {
-		t.Fatalf("grup harus ditolak, dapat %d", code)
+	if code := call("GET", "/api/inbox/messages?server=vps1&session=nomor1&chat=123%40newsletter", nil, nil); code != 400 {
+		t.Fatalf("saluran harus ditolak, dapat %d", code)
 	}
 
 	if code := call("POST", "/api/sessions/vps1/nomor1/webhook", map[string]bool{"on": false}, nil); code != 200 {

@@ -14,7 +14,7 @@ import { ChatList } from "@/features/chat/chat-list";
 import { ColdNotice } from "@/features/chat/cold-notice";
 import { Composer } from "@/features/chat/composer";
 import { EmptyRoom, NoAccounts } from "@/features/chat/empty-states";
-import { chatKey, displayName } from "@/features/chat/identity";
+import { chatKey, displayName, isGroup } from "@/features/chat/identity";
 import { MessageList } from "@/features/chat/message-list";
 import { RoomHeader } from "@/features/chat/room-header";
 import { useDeepLink } from "@/features/chat/use-deep-link";
@@ -34,9 +34,10 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
   const [deleting, setDeleting] = useState<InboxChat | null>(null);
   const room = useRoom(selected);
   const { lead } = room;
+  const group = !!selected && isGroup(selected);
 
   // Data terbaru chat terpilih (nama, status leads) dari daftar.
-  const sel = selected ? (chats.find((c) => chatKey(c) === room.key) ?? selected) : null;
+  const sel = selected ? ([...chats, ...(inbox.groups ?? [])].find((c) => chatKey(c) === room.key) ?? selected) : null;
 
   const link = useDeepLink(accounts, selected, (c) => {
     inbox.setFilter("");
@@ -66,7 +67,7 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
     if (sel) setTimeout(() => void room.load(sel, true), 1500);
   }
 
-  const out = useOutbox(selected, room.key, showSent);
+  const out = useOutbox(group ? null : selected, room.key, showSent);
 
   if (accounts === null) {
     return <div className="p-6 text-ink-3">Memuat nomor WhatsApp…</div>;
@@ -80,7 +81,10 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
       {/* Kiri: daftar chat */}
       <ChatList
         accounts={accounts}
+        tab={inbox.tab}
+        onTab={inbox.setTab}
         chats={chats}
+        groups={inbox.groups}
         filter={inbox.filter}
         onFilter={(v) => {
           inbox.setFilter(v);
@@ -129,26 +133,33 @@ export function ChatPage({ onGoAccounts }: { onGoAccounts: () => void }) {
               onReload={() => void room.load(sel)}
               onDelete={() => setDeleting(sel)}
             />
-            <MessageList messages={room.messages} loading={room.loading} error={room.error} stick={room.stick} />
+            <MessageList messages={room.messages} group={group} loading={room.loading} error={room.error} stick={room.stick} />
+            {group && (
+              <div className="shrink-0 border-t border-l border-line bg-paper px-4 py-3 text-center text-sm text-ink-3">
+                Grup hanya bisa dibaca di sini.
+              </div>
+            )}
             {out.cold && (
               <ColdNotice preview={out.cold} sending={out.sending} onCancel={out.cancelCold} onConfirm={() => void out.sendCold()} />
             )}
             {out.error && (
               <div className="shrink-0 border-t border-l border-line bg-danger-soft px-4 py-1.5 text-sm text-danger">{out.error}</div>
             )}
-            <div className="border-l border-line">
-              <Composer
-                text={out.draft}
-                setText={out.setDraft}
-                disabled={!!out.cold}
-                sending={out.sending}
-                onSend={() => void out.send()}
-                onFiles={out.pickFiles}
-                onSaved={out.openPicker}
-                // Isian {nama} dkk. dari leads chat ini; tanpa leads hanya nomornya.
-                fill={lead ?? { name: "", category: "", address: "", phone: sel.phone }}
-              />
-            </div>
+            {!group && (
+              <div className="border-l border-line">
+                <Composer
+                  text={out.draft}
+                  setText={out.setDraft}
+                  disabled={!!out.cold}
+                  sending={out.sending}
+                  onSend={() => void out.send()}
+                  onFiles={out.pickFiles}
+                  onSaved={out.openPicker}
+                  // Isian {nama} dkk. dari leads chat ini; tanpa leads hanya nomornya.
+                  fill={lead ?? { name: "", category: "", address: "", phone: sel.phone }}
+                />
+              </div>
+            )}
           </>
         )}
       </section>

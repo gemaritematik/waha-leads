@@ -294,6 +294,30 @@ function mockRoom(session: string, chat: string): InboxMessage[] {
   inboxMsgs[k] = list;
   return list;
 }
+
+// Grup contoh: pengirim dengan nama, hanya nomor, dan yang tersembunyi.
+const groupMsg = (id: string, minutes: number, body: string, from: Partial<InboxMessage>): InboxMessage => ({
+  id, from_me: false, body, ts: now - minutes * 60, has_media: false, ...from,
+});
+const sari = { sender_id: "6281399990011@c.us", sender_name: "Bu Sari", sender_phone: "6281399990011" };
+const noName = { sender_id: "6281399990012@c.us", sender_phone: "6281399990012" };
+const hidden = { sender_id: "551122334455@lid" };
+const groups: { session: string; chat_id: string; name: string; messages: InboxMessage[] }[] = [
+  { session: "nomor1", chat_id: "120363000000000001@g.us", name: "Orang Tua Kelas 6", messages: [
+    groupMsg("g1", 50, "Selamat pagi Bapak/Ibu, jadwal tryout sudah keluar ya.", { from_me: true }),
+    groupMsg("g2", 42, "Terima kasih kak infonya 🙏", sari),
+    groupMsg("g3", 41, "Tryout-nya mulai jam berapa ya?", sari),
+    groupMsg("g4", 35, "Jam 8 pagi bu, di ruang aula.", { from_me: true }),
+    groupMsg("g5", 20, "", { ...noName, has_media: true }),
+    groupMsg("g6", 19, "Ini denah ruangannya, semoga membantu.", noName),
+    groupMsg("g7", 8, "Siap, anak saya ikut.", hidden),
+    groupMsg("g8", 5, "Baik, sampai ketemu hari Sabtu.", sari),
+  ] },
+  { session: "nomor2", chat_id: "120363000000000002@g.us", name: "", messages: [
+    groupMsg("h1", 3000, "Rapat pindah ke hari Kamis.", noName),
+  ] },
+];
+
 const deletedChats = new Set<string>();
 
 function mockChats(server: string, session: string): InboxChat[] {
@@ -632,11 +656,22 @@ export const mockApi: Api = {
       return Promise.reject("nomor ini tidak tampil di Chat: webhook sistem ini belum dipasang di nomor tersebut");
     return wait({ chats: mockChats(server, session).filter((c) => !deletedChats.has(c.session + "/" + c.chat_id)), warnings: [] }, 300);
   },
+  InboxGroups: (_server, session) => {
+    const on = accounts.filter((a) => a.webhook === "on" && (!session || a.session === session)).map((a) => a.session);
+    const chats = groups.filter((g) => on.includes(g.session)).map((g): InboxChat => {
+      const last = g.messages[g.messages.length - 1];
+      return { server: "vps1", session: g.session, chat_id: g.chat_id, name: g.name, phone: "",
+        last_body: last.body, last_from_me: last.from_me, last_at: last.ts, last_media: last.has_media };
+    });
+    return wait({ chats, warnings: [] }, 300);
+  },
   DeleteChat: (_server, session, chat) => {
     deletedChats.add(session + "/" + chat);
     return wait(undefined);
   },
   InboxMessages: (_server, session, chat) => {
+    const group = groups.find((g) => g.session === session && g.chat_id === chat);
+    if (group) return wait({ messages: group.messages, lead: null }, 200);
     const lead = leads.find((l) => l.phone + "@c.us" === chat) ?? null;
     return wait({ messages: mockRoom(session, chat), lead }, 200);
   },

@@ -296,6 +296,10 @@ export interface InboxMessage {
   ts: number;
   has_media: boolean;
   file?: Attachment;
+  /** Pengirim, hanya untuk pesan masuk di grup. Nama dan nomor bisa kosong. */
+  sender_id?: string;
+  sender_name?: string;
+  sender_phone?: string;
 }
 
 export interface InboxChats {
@@ -576,6 +580,8 @@ export interface Api {
   InboxAccounts(): Promise<Account[]>;
   /** session "" = semua nomor Chat. */
   InboxChats(server: string, session: string): Promise<InboxChats>;
+  /** Grup yang diikuti nomor-nomor itu; hanya bisa dibaca. */
+  InboxGroups(server: string, session: string): Promise<InboxChats>;
   /** Hapus dari dashboard saja; WhatsApp di HP tidak berubah. */
   DeleteChat(server: string, session: string, chat: string): Promise<void>;
   InboxMessages(server: string, session: string, chat: string): Promise<InboxRoom>;

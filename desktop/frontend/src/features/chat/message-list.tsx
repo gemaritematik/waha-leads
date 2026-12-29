@@ -3,15 +3,19 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
 import type { InboxMessage } from "@/lib/api";
 import { Bubble } from "./bubble";
+import { senderName } from "./identity";
 import { dayLabel, dayOf } from "./time";
 
 export function MessageList({
   messages,
+  group = false,
   loading,
   error,
   stick,
 }: {
   messages: InboxMessage[];
+  /** Grup: tampilkan nama pengirim di awal tiap rangkaian pesannya. */
+  group?: boolean;
   loading: boolean;
   error: string;
   /** true = posisi gulir sedang di bawah, jadi ikut turun saat ada pesan baru. */
@@ -46,6 +50,7 @@ export function MessageList({
       {messages.map((m, i) => {
         const prev = messages[i - 1];
         const newDay = !prev || dayOf(prev.ts) !== dayOf(m.ts);
+        const first = newDay || !prev || prev.from_me !== m.from_me || prev.sender_id !== m.sender_id;
         return (
           <div key={m.id || i}>
             {newDay && (
@@ -55,7 +60,7 @@ export function MessageList({
                 </span>
               </div>
             )}
-            <Bubble m={m} first={newDay || !prev || prev.from_me !== m.from_me} />
+            <Bubble m={m} first={first} sender={group && first && !m.from_me ? senderName(m) : undefined} />
           </div>
         );
       })}

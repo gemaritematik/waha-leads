@@ -20,6 +20,9 @@ func registerFiles(mux *http.ServeMux, a *app.App, adminOnly func(http.HandlerFu
 			return
 		}
 		defer r.MultipartForm.RemoveAll()
+		if refuseGroup(w, r.FormValue("to")) {
+			return
+		}
 		var (
 			prev *app.SendPreview
 			err  error

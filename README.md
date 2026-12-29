@@ -196,7 +196,8 @@ Menu **Chat** di dashboard menampilkan percakapan WhatsApp ala WhatsApp Web: daf
 
 - **Nomor yang tampil:** hanya nomor yang webhook sistem ini terpasang (status `on` di halaman Nomor WhatsApp). Sesi lain di server WAHA yang sama, misalnya milik bisnis lain, tidak tampil dan dijawab 403 kalau diminta langsung lewat API. Daftar nomor disimpan 30 detik dan langsung diperbarui saat webhook dipasang atau dilepas.
 - **Filter:** semua nomor atau per nomor; tab Semua, Belum dibalas (pesan terakhir dari kontak), Leads, Bukan leads; cari nama, label, atau nomor (boleh `08…`).
-- **Isi chat** dibaca langsung dari WAHA (100 pesan terakhir) dan hanya membaca: status leads tidak berubah karena membuka chat. Grup, saluran, dan status tidak ditampilkan. Kontak `@lid` dicocokkan ke leads lewat nomor yang ditanyakan ke WAHA.
+- **Isi chat** dibaca langsung dari WAHA (100 pesan terakhir) dan hanya membaca: status leads tidak berubah karena membuka chat. Saluran dan status tidak ditampilkan. Kontak `@lid` dicocokkan ke leads lewat nomor yang ditanyakan ke WAHA.
+- **Grup:** tab Grup menampilkan grup yang diikuti nomor-nomor itu, lengkap dengan pengirim tiap pesan (nama profil WhatsApp, nama leads, nomor, atau "Anggota grup" kalau nomornya disembunyikan). Grup hanya bisa dibaca: tidak bisa dibalas dari dashboard (server juga menolak), tidak dihitung di tab lain, dan tidak pernah dicatat sebagai leads atau pesan.
 - **Kirim:** Enter mengirim, Shift+Enter baris baru. Memakai alur kirim yang sama dengan panel leads (`/api/messages/prepare` + `confirm`): kontak yang sudah pernah membalas langsung terkirim; kontak baru minta konfirmasi dulu karena memicu jeda nomor (`COLD_SEND_INTERVAL`).
 - **Pembaruan:** daftar chat tiap 30 detik, chat yang dibuka tiap 10 detik, berhenti saat tab tidak terlihat.
 

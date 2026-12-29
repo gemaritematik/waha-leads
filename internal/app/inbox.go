@@ -53,6 +53,11 @@ type InboxMessage struct {
 	HasMedia bool   `json:"has_media"`
 	// File: lampiran yang kita kirim lewat sistem ini (bisa dibuka lagi).
 	File *store.Attachment `json:"file,omitempty"`
+	// Pengirim, hanya untuk pesan masuk di grup. Nama dan nomor bisa kosong
+	// kalau WhatsApp menyembunyikannya (@lid).
+	SenderID    string `json:"sender_id,omitempty"`
+	SenderName  string `json:"sender_name,omitempty"`
+	SenderPhone string `json:"sender_phone,omitempty"`
 }
 
 type inboxCache struct {
@@ -62,6 +67,11 @@ type inboxCache struct {
 
 	lidMu sync.Mutex
 	lidPN map[string]string // server/session/lid -> nomor
+	// lidMiss: @lid pengirim grup yang nomornya belum diketahui WAHA, dan kapan ditanya.
+	lidMiss map[string]time.Time
+
+	groupMu sync.Mutex
+	groups  map[string]groupNames // server/session -> grup yang diikuti
 }
 
 // resetInbox membuang cache daftar nomor (dipanggil saat webhook diubah).
@@ -137,10 +147,17 @@ func (a *App) chatPhone(ctx context.Context, c *waha.Client, server, session, ch
 	return n
 }
 
+// chatLister membaca daftar chat satu nomor.
+type chatLister func(ctx context.Context, t Account, limit int) ([]InboxChat, error)
+
 // InboxChats: chat pribadi terbaru dari satu nomor, atau dari semua nomor
 // Chat kalau session kosong. Nomor yang gagal dibaca masuk ke
 // warnings; yang gagal karena store NOWEB belum aktif juga masuk ke needStore.
 func (a *App) InboxChats(ctx context.Context, server, session string, limit int) (chats []InboxChat, warnings []string, needStore []Account, err error) {
+	return a.inboxList(ctx, server, session, limit, a.sessionChats)
+}
+
+func (a *App) inboxList(ctx context.Context, server, session string, limit int, list chatLister) (chats []InboxChat, warnings []string, needStore []Account, err error) {
 	if limit <= 0 {
 		limit = InboxDefaultChats
 	}
@@ -170,7 +187,7 @@ func (a *App) InboxChats(ctx context.Context, server, session string, limit int)
 		wg.Add(1)
 		go func(t Account) {
 			defer wg.Done()
-			list, err := a.sessionChats(ctx, t, limit)
+			found, err := list(ctx, t, limit)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -180,7 +197,7 @@ func (a *App) InboxChats(ctx context.Context, server, session string, limit int)
 				}
 				return
 			}
-			out = append(out, list...)
+			out = append(out, found...)
 		}(t)
 	}
 	wg.Wait()
@@ -208,25 +225,57 @@ func inboxWarning(session string, err error) string {
 	return session + ": " + msg
 }
 
+// overviewPages: batas halaman yang dibaca untuk melengkapi chat pribadi.
+const overviewPages = 5
+
+// privateOverview: sampai limit chat pribadi terbaru. WAHA menghitung grup ke
+// dalam limit-nya, jadi chat yang tergeser grup diambil dari halaman berikutnya.
+func privateOverview(ctx context.Context, c *waha.Client, session string, limit int) ([]waha.ChatOverview, error) {
+	var out []waha.ChatOverview
+	seen := map[string]bool{}
+	for page, offset, size := 0, 0, limit; page < overviewPages; page++ {
+		chats, err := c.ChatsOverviewPage(ctx, session, size, offset)
+		if err != nil && page == 0 {
+			return nil, err
+		}
+		if err != nil {
+			break // halaman tambahan gagal: tampilkan yang sudah ada
+		}
+		for _, ch := range chats {
+			if privateChat(ch.ID) && !seen[ch.ID] && len(out) < limit {
+				seen[ch.ID] = true
+				out = append(out, ch)
+			}
+		}
+		if len(out) >= limit || len(chats) < size {
+			break
+		}
+		offset += len(chats)
+		size = min(limit, 2*(limit-len(out)))
+	}
+	return out, nil
+}
+
+func inboxChat(t Account, ch waha.ChatOverview) InboxChat {
+	r := InboxChat{Server: t.Server, Session: t.Session, ChatID: ch.ID, Name: ch.Name}
+	if m := ch.LastMessage; m != nil {
+		r.LastBody, r.LastFromMe, r.LastAt, r.LastMedia = m.Body, m.FromMe, m.Timestamp, m.HasMedia
+	}
+	return r
+}
+
 func (a *App) sessionChats(ctx context.Context, t Account, limit int) ([]InboxChat, error) {
 	_, c, err := a.Client(t.Server)
 	if err != nil {
 		return nil, err
 	}
-	chats, err := c.ChatsOverview(ctx, t.Session, limit)
+	chats, err := privateOverview(ctx, c, t.Session, limit)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]InboxChat, 0, len(chats))
 	for _, ch := range chats {
-		if !privateChat(ch.ID) {
-			continue
-		}
-		r := InboxChat{Server: t.Server, Session: t.Session, ChatID: ch.ID, Name: ch.Name}
-		if m := ch.LastMessage; m != nil {
-			r.LastBody, r.LastFromMe, r.LastAt, r.LastMedia = m.Body, m.FromMe, m.Timestamp, m.HasMedia
-		}
-		out = append(out, r)
+		out = append(out, inboxChat(t, ch))
 	}
 	// Nomor dari @lid ditanyakan paralel (dibatasi) supaya daftar tetap cepat.
 	sem := make(chan struct{}, 6)
@@ -263,7 +312,8 @@ func (a *App) sessionChats(ctx context.Context, t Account, limit int) ([]InboxCh
 	return out, nil
 }
 
-// InboxMessages: isi satu chat, urut dari lama ke baru, plus leads-nya (kalau ada).
+// InboxMessages: isi satu chat, urut dari lama ke baru, plus leads-nya (kalau
+// ada). Grup dibaca terpisah (lihat groupMessages) dan tidak pernah punya leads.
 // Hanya membaca; tidak mengubah status leads.
 func (a *App) InboxMessages(ctx context.Context, server, session, chat string, limit int) ([]InboxMessage, *store.Lead, error) {
 	acc, err := a.inboxAccount(ctx, server, session)
@@ -274,13 +324,17 @@ func (a *App) InboxMessages(ctx context.Context, server, session, chat string, l
 	if err != nil {
 		return nil, nil, err
 	}
-	if !privateChat(chatID) {
-		return nil, nil, errors.New("hanya chat pribadi yang bisa dibuka di sini")
-	}
 	if limit <= 0 {
 		limit = 50
 	}
 	limit = min(limit, InboxMaxMessages)
+	if IsGroup(chatID) {
+		msgs, err := a.groupMessages(ctx, acc, chatID, limit)
+		return msgs, nil, err
+	}
+	if !privateChat(chatID) {
+		return nil, nil, errors.New("hanya chat pribadi dan grup yang bisa dibuka di sini")
+	}
 	_, c, err := a.Client(acc.Server)
 	if err != nil {
 		return nil, nil, err

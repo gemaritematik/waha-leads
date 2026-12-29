@@ -27,6 +27,58 @@ func (c *Client) Groups(ctx context.Context, session string) ([]Group, error) {
 	return parseGroups(raw)
 }
 
+// GroupsOverview: seperti ChatsOverview, hanya untuk grup di ids. Memakai POST
+// karena daftar ID bisa terlalu panjang untuk URL.
+// POST /api/{session}/chats/overview
+func (c *Client) GroupsOverview(ctx context.Context, session string, ids []string, limit int) ([]ChatOverview, error) {
+	var out []ChatOverview
+	err := c.do(ctx, http.MethodPost, "/api/"+url.PathEscape(session)+"/chats/overview", nil, map[string]any{
+		"pagination": map[string]any{"limit": limit},
+		"filter":     map[string]any{"ids": ids},
+	}, &out)
+	return out, err
+}
+
+// GroupMessage: pesan di grup beserta pengirimnya. NOWEB mengisi participant
+// dengan "...@c.us" atau "...@lid"; nama dan nomor pengirim (kalau WhatsApp
+// menyertakannya) hanya ada di _data. _data dibiarkan mentah karena isinya
+// berbeda di tiap engine.
+type GroupMessage struct {
+	Message
+	Participant string          `json:"participant"`
+	Data        json.RawMessage `json:"_data"`
+}
+
+// Sender: ID pengirim, nomornya dalam bentuk chatId (kosong kalau hanya @lid
+// yang diketahui), dan nama profil WhatsApp-nya (boleh kosong).
+func (m GroupMessage) Sender() (id, pn, name string) {
+	var d struct {
+		PushName string `json:"pushName"`
+		Key      struct {
+			ParticipantAlt string `json:"participantAlt"`
+		} `json:"key"`
+	}
+	_ = json.Unmarshal(m.Data, &d)
+	id = dropDevice(m.Participant)
+	for _, v := range []string{id, dropDevice(d.Key.ParticipantAlt)} {
+		if strings.HasSuffix(v, "@c.us") || strings.HasSuffix(v, "@s.whatsapp.net") {
+			pn = v
+			break
+		}
+	}
+	return id, pn, strings.TrimSpace(d.PushName)
+}
+
+// dropDevice membuang nomor perangkat: "628xx:12@c.us" -> "628xx@c.us".
+func dropDevice(jid string) string {
+	user, host, ok := strings.Cut(jid, "@")
+	if !ok {
+		return jid
+	}
+	user, _, _ = strings.Cut(user, ":")
+	return user + "@" + host
+}
+
 type rawGroup struct {
 	ID            json.RawMessage `json:"id"`
 	JID           string          `json:"JID"`
