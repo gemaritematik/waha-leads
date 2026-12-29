@@ -177,6 +177,9 @@ func (a *App) DeleteServer(ctx context.Context, name string) error {
 	if err := a.Store.DeleteServer(ctx, name); err != nil {
 		return err
 	}
+	if err := a.forgetReplyNumber(ctx, name, ""); err != nil {
+		return err
+	}
 	return a.ReloadServers(ctx)
 }
 

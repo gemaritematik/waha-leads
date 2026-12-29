@@ -174,6 +174,8 @@ type aiCall struct {
 	Purpose string
 	LeadID  int64
 	JSON    bool
+	// Track menerima pemakaian tiap permintaan, juga yang gagal.
+	Track func(store.AIUsage)
 }
 
 // askAI meminta jawaban, lalu mencatat pemakaian dan kesehatan penyedianya
@@ -193,6 +195,9 @@ func (a *App) askAI(ctx context.Context, p *store.AIProvider, call aiCall, msgs 
 	if p.PriceIn != nil && p.PriceOut != nil && r.TokensIn+r.TokensOut > 0 {
 		cost := (float64(r.TokensIn)**p.PriceIn + float64(r.TokensOut)**p.PriceOut) / 1e6
 		u.Cost = &cost
+	}
+	if call.Track != nil {
+		call.Track(u)
 	}
 	if lerr := a.Store.LogAIUsage(context.WithoutCancel(ctx), u, a.now()); lerr != nil {
 		slog.Error("pemakaian AI gagal dicatat", "error", lerr)
@@ -339,6 +344,9 @@ func (a *App) DeleteAI(ctx context.Context, id int64) error {
 			}
 			if cfg.Enabled {
 				return errors.New("penyedia ini dipakai auto follow up; matikan auto follow up dulu")
+			}
+			if on, err := a.replyInUse(ctx, 0); err != nil || on {
+				return errors.Join(err, errors.New("penyedia ini dipakai auto balas; matikan auto balas dulu"))
 			}
 		}
 	}

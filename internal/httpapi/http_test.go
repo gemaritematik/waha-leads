@@ -50,7 +50,8 @@ type fakeWAHA struct {
 	needStore bool // chat ditolak sampai store NOWEB sesi itu aktif
 	// overview: isi chats/overview, terbaru dulu (nil = daftar bawaan).
 	overview []map[string]any
-	lidAsks  map[string]int // berapa kali tiap @lid ditanyakan
+	lidAsks  map[string]int    // berapa kali tiap @lid ditanyakan
+	lidPN    map[string]string // nomor tambahan di balik @lid
 	// onCall dijalankan saat riwayat chat dibaca ("messages") dan saat pesan
 	// dikirim ("sendText"), untuk meniru perubahan di tengah putaran.
 	onCall func(what string)
@@ -160,8 +161,8 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 			f.lidAsks = map[string]int{}
 		}
 		f.lidAsks[r.PathValue("lid")]++
+		pn := f.lidPN[r.PathValue("lid")]
 		f.mu.Unlock()
-		pn := ""
 		if r.PathValue("lid") == "99887766@lid" {
 			pn = "6282222222222@c.us"
 		}
@@ -180,12 +181,12 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 			return
 		}
 		f.sent = append(f.sent, body)
-		drop := f.dropReply
+		drop, id := f.dropReply, fmt.Sprintf("sent-%d", len(f.sent))
 		f.mu.Unlock()
 		if drop {
 			panic(http.ErrAbortHandler)
 		}
-		json.NewEncoder(w).Encode(map[string]any{"id": "sent-1", "fromMe": true})
+		json.NewEncoder(w).Encode(map[string]any{"id": id, "fromMe": true})
 	})
 	media := func(kind string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -620,11 +621,11 @@ func TestToolCount(t *testing.T) {
 	count := func(admin bool) int {
 		return len(mcptools.NewServer(e.app, admin).ListTools())
 	}
-	if d, a := count(false), count(true); d != 28 || a != 42 {
-		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 28 dan 42", d, a)
+	if d, a := count(false), count(true); d != 30 || a != 48 {
+		t.Fatalf("jumlah tools harian=%d admin=%d, harusnya 30 dan 48", d, a)
 	}
-	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 40 {
-		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 40", n)
+	if n := len(mcptools.NewChatGPTServer(e.app).ListTools()); n != 46 {
+		t.Fatalf("jumlah tools ChatGPT=%d, harusnya 46", n)
 	}
 }
 
@@ -1531,10 +1532,10 @@ func TestMCPConnectorURL(t *testing.T) {
 		return resp.StatusCode, string(b)
 	}
 	count := func(body string) int { return strings.Count(body, `"inputSchema"`) }
-	if code, body := post("/mcp/k/token-harian"); code != 200 || count(body) != 28 {
+	if code, body := post("/mcp/k/token-harian"); code != 200 || count(body) != 30 {
 		t.Fatalf("harian lewat URL: %d, %d tools", code, count(body))
 	}
-	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 42 {
+	if code, body := post("/mcp/admin/k/token-admin"); code != 200 || count(body) != 48 {
 		t.Fatalf("admin lewat URL: %d, %d tools", code, count(body))
 	}
 	for _, p := range []string{"/mcp/admin/k/token-harian", "/mcp/k/salah", "/mcp/admin/k/", "/mcp/k/"} {

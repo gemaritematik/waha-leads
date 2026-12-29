@@ -103,6 +103,9 @@ func (a *App) DeletePersona(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	if used, err := a.replyInUse(ctx, id); err != nil || used {
+		return errors.Join(err, errors.New("persona ini dipakai auto balas; pilih persona lain dulu"))
+	}
 	if cfg.PersonaID == id {
 		if cfg.Enabled {
 			return errors.New("persona ini dipakai auto follow up; pilih persona lain dulu")

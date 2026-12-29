@@ -50,6 +50,10 @@ type App struct {
 	followSkips   map[int64]time.Time
 	insightWait   aiBackoff
 
+	// Auto balas: replyMu menjaga perubahan pengaturan dan kode konfirmasinya.
+	replyMu    sync.Mutex
+	replyCodes map[string]pendingReplyChange
+
 	srvMu   sync.RWMutex
 	clients map[string]*waha.Client
 	names   []string // urutan sesuai waktu ditambahkan
@@ -463,6 +467,7 @@ func (a *App) ConfirmSend(ctx context.Context, code string) (*waha.Message, *pen
 		return nil, nil, err
 	}
 	a.recordSent(ctx, p, msg)
+	a.humanReplied(ctx, msg.ID, store.Message{Server: p.Server, Session: p.Session, ChatID: p.ChatID, FromMe: true, Body: p.Text, TS: a.now().Unix()}, phone.FromChatID(p.ChatID))
 	if !p.Auto {
 		// Kiriman auto dicatat di autoSendOne, lengkap dengan alasan gagalnya.
 		a.logSend(ctx, store.Event{Source: store.SourceManual, OK: true,
@@ -625,9 +630,7 @@ func (a *App) HandleEvent(ctx context.Context, server string, ev waha.Event) err
 		// WhatsApp menyembunyikan nomor di balik @lid; tanya WAHA nomornya
 		// supaya pesan tetap bisa dicocokkan ke leads.
 		if _, c, err := a.Client(server); err == nil {
-			if pn, err := c.PNByLID(ctx, ev.Session, chatID); err == nil {
-				num = phone.FromChatID(pn)
-			}
+			num = a.chatPhone(ctx, c, server, ev.Session, chatID)
 		}
 	}
 	// Webhook yang terlambat untuk chat yang sudah dihapus tidak dicatat lagi.
@@ -635,8 +638,14 @@ func (a *App) HandleEvent(ctx context.Context, server string, ev waha.Event) err
 	if err != nil || ts <= deleted {
 		return err
 	}
-	_, err = a.Store.RecordMessage(ctx, m.ID, num, store.Message{
-		Server: server, Session: ev.Session, ChatID: chatID, FromMe: m.FromMe, Body: m.Body, TS: ts,
-	})
-	return err
+	rec := store.Message{Server: server, Session: ev.Session, ChatID: chatID, FromMe: m.FromMe, Body: m.Body, TS: ts}
+	lead, err := a.Store.RecordMessage(ctx, m.ID, num, rec)
+	if err != nil {
+		return err
+	}
+	if m.FromMe {
+		a.humanReplied(ctx, m.ID, rec, num)
+		return nil
+	}
+	return a.queueReply(ctx, m, rec, num, lead)
 }
