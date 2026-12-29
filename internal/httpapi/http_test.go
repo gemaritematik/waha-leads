@@ -40,6 +40,8 @@ type fakeWAHA struct {
 	failMedia bool
 	// noweb: sendText dijawab seperti NOWEB asli ("key", bukan "id"), dan pesannya masuk riwayat.
 	noweb bool
+	// noQuote: kiriman yang mengutip ditolak sebelum dikirim.
+	noQuote bool
 	// Sesi yang dilaporkan mati, dan sesi yang pengirimannya ditolak WAHA.
 	down    map[string]bool
 	refused map[string]bool
@@ -180,6 +182,11 @@ func (f *fakeWAHA) handler(t *testing.T) http.Handler {
 		if f.refused[name] || f.refused[name+"|"+chat] {
 			f.mu.Unlock()
 			http.Error(w, `{"message":"bukan anggota grup"}`, 500)
+			return
+		}
+		if f.noQuote && body["reply_to"] != nil {
+			f.mu.Unlock()
+			http.Error(w, `{"message":"Message id be in format false_11111111111@c.us_AAAA"}`, 500)
 			return
 		}
 		f.sent = append(f.sent, body)

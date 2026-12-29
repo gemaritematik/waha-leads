@@ -64,6 +64,51 @@ type InboxMessage struct {
 	SenderID    string `json:"sender_id,omitempty"`
 	SenderName  string `json:"sender_name,omitempty"`
 	SenderPhone string `json:"sender_phone,omitempty"`
+	// Quote: pesan yang dikutip pesan ini.
+	Quote *InboxQuote `json:"quote,omitempty"`
+}
+
+type InboxQuote struct {
+	Body  string `json:"body"`
+	Media bool   `json:"media,omitempty"`
+	// From: penulis yang dikutip, "me" atau "contact". Kosong = tidak diketahui.
+	From string `json:"from,omitempty"`
+}
+
+// addQuotes mengisi kutipan dari riwayat WAHA. Isi dan penulisnya dilengkapi
+// dari pesan aslinya kalau ikut dimuat.
+func addQuotes(msgs []InboxMessage, quotes map[string]*waha.ReplyTo, us string) {
+	if len(quotes) == 0 {
+		return
+	}
+	byKey := map[string]int{}
+	for i, m := range msgs {
+		byKey[waha.MessageKey(m.ID)] = i
+	}
+	for i := range msgs {
+		r := quotes[msgs[i].ID]
+		if r == nil {
+			continue
+		}
+		q := InboxQuote{Body: r.Body, Media: r.HasMedia}
+		if j, ok := byKey[waha.MessageKey(r.ID)]; ok && r.ID != "" {
+			o := msgs[j]
+			if q.From = "contact"; o.FromMe {
+				q.From = "me"
+			}
+			if q.Body == "" {
+				q.Body = o.Body
+			}
+			q.Media = q.Media || o.HasMedia
+		} else if n := phone.FromChatID(r.Participant); n != "" && us != "" {
+			if q.From = "contact"; n == us {
+				q.From = "me"
+			}
+		}
+		if q.Body = short(q.Body, 300); q.Body != "" || q.Media {
+			msgs[i].Quote = &q
+		}
+	}
 }
 
 type inboxCache struct {
@@ -365,9 +410,12 @@ func (a *App) InboxMessages(ctx context.Context, server, session, chat string, l
 	if err != nil {
 		return nil, nil, err
 	}
-	out := make([]InboxMessage, 0, len(msgs))
+	out, quotes := make([]InboxMessage, 0, len(msgs)), map[string]*waha.ReplyTo{}
 	for i := len(msgs) - 1; i >= 0; i-- { // WAHA: terbaru dulu
 		m := msgs[i]
+		if m.ReplyTo != nil {
+			quotes[m.ID] = m.ReplyTo
+		}
 		if deleted > 0 && m.Timestamp <= deleted {
 			continue
 		}
@@ -399,6 +447,7 @@ func (a *App) InboxMessages(ctx context.Context, server, session, chat string, l
 			return nil, nil, err
 		}
 	}
+	addQuotes(out, quotes, acc.Phone)
 	return out, lead, nil
 }
 

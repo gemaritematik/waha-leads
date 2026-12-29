@@ -129,6 +129,7 @@ AI menjawab pesan pelanggan yang baru masuk lewat webhook, terpisah dari auto fo
 - **Diserahkan ke CS, tidak dikirim:** AI gagal, tidak tahu jawabannya, diminta bicara dengan orang, hanya ada lampiran, atau tulisannya memuat angka atau link yang tidak ada di fakta. Alasannya tampil di *Perlu dijawab CS* dan hilang sendiri setelah CS membalas.
 - **Mode testing:** hanya nomor yang didaftarkan yang dibalas, untuk mencoba tanpa menyentuh pelanggan lain.
 - **Coba lagi:** balasan yang gagal atau dilewati bisa ditulis ulang AI, ditunjukkan, lalu dikirim setelah disetujui. Paling lama 12 jam sejak pesannya, dan hanya kalau belum ada pesan yang lebih baru.
+- **Mengutip:** balasannya tampil di WhatsApp sebagai balasan atas pesan pelanggan (yang terakhir, kalau beberapa pesan dijawab sekaligus). Kalau WAHA tidak mengenali pesannya lagi, balasannya tetap dikirim tanpa kutipan. Kutipan juga tampil di halaman Chat.
 - **Tidak dobel:** satu rombongan pesan dijawab sekali walau webhook-nya berulang atau server mulai ulang. Kiriman yang hasilnya tidak pasti tidak diulang.
 - Semua syarat dicek lagi tepat sebelum kirim. Draft kedaluwarsa setelah 12 jam.
 - Riwayat mencatat pesan, balasan, token, biaya, latency, dan error. Kotak **Coba** menunjukkan hasilnya tanpa mengirim apa pun.

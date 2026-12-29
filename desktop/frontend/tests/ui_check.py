@@ -282,6 +282,22 @@ def main() -> int:
 
         check("chatgpt: URL tampil, putuskan sambungan", chatgpt)
 
+        # ---- Kutipan ----
+        def chat_quote():
+            page.locator("aside nav").get_by_text("Chat", exact=True).click()
+            page.get_by_role("tab", name=re.compile("^Leads")).click()
+            page.locator("[data-chat]").filter(has_text="Kursus Akuntansi Teliti").click()
+            theirs = page.locator("[data-from=contact] [data-quote]").first
+            ours = page.locator("[data-from=me] [data-quote]").first
+            expect(theirs).to_contain_text("Kamu")
+            expect(ours).to_contain_text("Iya kak, boleh.")
+            for q in (theirs, ours):
+                box = q.bounding_box()
+                outer = q.locator("xpath=..").bounding_box()
+                assert box["x"] >= outer["x"] and box["x"] + box["width"] <= outer["x"] + outer["width"], (box, outer)
+
+        check("chat: kutipan tampil di kedua arah", chat_quote)
+
         # ---- Media di chat ----
         def chat_media():
             page.locator("aside nav").get_by_text("Chat", exact=True).click()

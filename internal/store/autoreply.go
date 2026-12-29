@@ -106,6 +106,16 @@ UPDATE OR IGNORE auto_replies SET status = 'waiting', rev = rev + 1 WHERE status
 UPDATE auto_replies SET status = 'handover', reason = 'Server berhenti saat AI menulis.' WHERE status = 'writing';
 `
 
+// migrateQuote menambah ID pesan yang dikutip. Balasan lama dikirim tanpa kutipan.
+func migrateQuote(db *sql.DB) error {
+	var have int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('auto_replies') WHERE name = 'quote_id'`).Scan(&have); err != nil || have > 0 {
+		return err
+	}
+	_, err := db.Exec(`ALTER TABLE auto_replies ADD COLUMN quote_id TEXT NOT NULL DEFAULT ''`)
+	return err
+}
+
 // ReplyKey: kunci pengaturan umum auto balas di tabel settings.
 const ReplyKey = "autoreply"
 
@@ -368,16 +378,16 @@ func (s *Store) QueueReply(ctx context.Context, in Incoming, now time.Time) (str
 	var id int64
 	err = tx.QueryRowContext(ctx, `UPDATE auto_replies SET status = 'waiting', rev = rev + 1, body = '', reason = '', messages = messages + 1,
 			incoming = substr(incoming || char(10) || @body, 1, 2000), contact = @contact, chat_id = @chat, lead_id = COALESCE(@lead, lead_id),
-			first_ts = MIN(first_ts, @first), last_ts = MAX(last_ts, @ts), due_at = MIN(deadline, @now + @delay), updated_at = @now
+			first_ts = MIN(first_ts, @first), last_ts = MAX(last_ts, @ts), quote_id = CASE WHEN @ts >= last_ts THEN @waha ELSE quote_id END, due_at = MIN(deadline, @now + @delay), updated_at = @now
 		WHERE id = (SELECT id FROM auto_replies WHERE server = @server AND session = @session AND (contact = @contact OR chat_id = @chat)
 			AND (status = 'waiting' OR (status IN ('writing','ready') AND deadline > @now)) ORDER BY status = 'waiting' DESC, contact = @contact DESC, id DESC LIMIT 1) RETURNING id`,
-		sql.Named("body", in.Body), sql.Named("contact", in.Contact), sql.Named("chat", in.ChatID), sql.Named("lead", nullID(in.LeadID)), sql.Named("first", first),
+		sql.Named("waha", in.WahaID), sql.Named("body", in.Body), sql.Named("contact", in.Contact), sql.Named("chat", in.ChatID), sql.Named("lead", nullID(in.LeadID)), sql.Named("first", first),
 		sql.Named("ts", in.TS), sql.Named("now", now.Unix()), sql.Named("delay", delay), sql.Named("server", in.Server), sql.Named("session", in.Session)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		r, err = tx.ExecContext(ctx, `INSERT INTO auto_replies (server, session, chat_id, contact, lead_id, first_key, first_ts, last_ts, incoming, due_at, deadline, status, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, substr(?, 1, 2000), ?, ?, 'waiting', ?, ?)`,
+		r, err = tx.ExecContext(ctx, `INSERT INTO auto_replies (server, session, chat_id, contact, lead_id, first_key, first_ts, last_ts, incoming, due_at, deadline, status, created_at, updated_at, quote_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, substr(?, 1, 2000), ?, ?, 'waiting', ?, ?, ?)`,
 			in.Server, in.Session, in.ChatID, in.Contact, nullID(in.LeadID), waha.MessageKey(in.WahaID), first, in.TS, in.Body,
-			now.Unix()+min(delay, maxWait), now.Unix()+maxWait, now.Unix(), now.Unix())
+			now.Unix()+min(delay, maxWait), now.Unix()+maxWait, now.Unix(), now.Unix(), in.WahaID)
 		if err == nil {
 			id, err = r.LastInsertId()
 		}
@@ -571,19 +581,21 @@ func (s *Store) HumanReplied(ctx context.Context, wahaID string, contact string,
 // ---- Balasan ----
 
 type Reply struct {
-	ID        int64    `json:"id"`
-	Server    string   `json:"server"`
-	Session   string   `json:"session"`
-	ChatID    string   `json:"chat_id"`
-	Contact   string   `json:"phone"`
-	LeadID    int64    `json:"lead_id,omitempty"`
-	Name      string   `json:"name"`
-	FirstTS   int64    `json:"first_ts"`
-	LastTS    int64    `json:"last_ts"`
-	Messages  int      `json:"messages"`
-	Incoming  string   `json:"incoming"`
-	DueAt     int64    `json:"due_at"`
-	Rev       int64    `json:"-"`
+	ID       int64  `json:"id"`
+	Server   string `json:"server"`
+	Session  string `json:"session"`
+	ChatID   string `json:"chat_id"`
+	Contact  string `json:"phone"`
+	LeadID   int64  `json:"lead_id,omitempty"`
+	Name     string `json:"name"`
+	FirstTS  int64  `json:"first_ts"`
+	LastTS   int64  `json:"last_ts"`
+	Messages int    `json:"messages"`
+	Incoming string `json:"incoming"`
+	DueAt    int64  `json:"due_at"`
+	Rev      int64  `json:"-"`
+	// QuoteID: ID WAHA pesan terakhir di rombongannya, untuk dikutip. Kosong = tidak diketahui.
+	QuoteID   string   `json:"-"`
 	Status    string   `json:"status"`
 	Reason    string   `json:"reason,omitempty"`
 	Body      string   `json:"body"`
@@ -606,13 +618,13 @@ type Reply struct {
 
 const replyCols = `j.id, j.server, j.session, j.chat_id, j.contact, COALESCE(j.lead_id, 0), COALESCE((SELECT name FROM leads WHERE leads.id = j.lead_id), ''),
 	j.first_ts, j.last_ts, j.messages, j.incoming, j.due_at, j.rev, j.status, j.reason, j.body, j.manual, j.handled, j.persona, j.provider, j.model,
-	j.tokens_in, j.tokens_out, j.cost_usd, j.latency_ms, j.error, j.sent_at, j.created_at, j.updated_at`
+	j.tokens_in, j.tokens_out, j.cost_usd, j.latency_ms, j.error, j.sent_at, j.created_at, j.updated_at, j.quote_id`
 
 func scanReply(r interface{ Scan(...any) error }) (*Reply, error) {
 	var j Reply
 	err := r.Scan(&j.ID, &j.Server, &j.Session, &j.ChatID, &j.Contact, &j.LeadID, &j.Name, &j.FirstTS, &j.LastTS, &j.Messages, &j.Incoming, &j.DueAt, &j.Rev,
 		&j.Status, &j.Reason, &j.Body, &j.Manual, &j.Handled, &j.Persona, &j.Provider, &j.Model, &j.TokensIn, &j.TokensOut, &j.CostUSD, &j.LatencyMS, &j.Error,
-		&j.SentAt, &j.CreatedAt, &j.UpdatedAt)
+		&j.SentAt, &j.CreatedAt, &j.UpdatedAt, &j.QuoteID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -723,9 +735,9 @@ func (s *Store) ResolveReply(ctx context.Context, j *Reply, phone string, leadID
 		return false, err
 	}
 	defer tx.Rollback()
-	r, err := tx.ExecContext(ctx, `UPDATE auto_replies SET first_ts = MIN(first_ts, ?), last_ts = MAX(last_ts, ?), messages = messages + ?,
+	r, err := tx.ExecContext(ctx, `UPDATE auto_replies SET first_ts = MIN(first_ts, ?), quote_id = CASE WHEN ? > last_ts THEN ? ELSE quote_id END, last_ts = MAX(last_ts, ?), messages = messages + ?,
 		incoming = substr(? || char(10) || incoming, 1, 2000) WHERE server = ? AND session = ? AND contact = ? AND status = 'waiting' AND id != ?`,
-		j.FirstTS, j.LastTS, j.Messages, j.Incoming, j.Server, j.Session, phone, j.ID)
+		j.FirstTS, j.LastTS, j.QuoteID, j.LastTS, j.Messages, j.Incoming, j.Server, j.Session, phone, j.ID)
 	if err != nil {
 		return false, err
 	}
