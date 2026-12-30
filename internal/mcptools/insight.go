@@ -40,7 +40,7 @@ func auditTools(a *app.App, actor string, tools func(name string) *server.Server
 				}
 			}
 			detail := ""
-			if name == "send_message" || name == "retry_auto_reply" || name == "delete_session" || strings.HasPrefix(name, "configure_") || strings.HasPrefix(name, "toggle_") {
+			if name == "send_message" || name == "retry_auto_reply" || name == "save_persona" || name == "delete_session" || strings.HasPrefix(name, "configure_") || strings.HasPrefix(name, "toggle_") {
 				detail = "pratinjau"
 				if req.GetBool("dry_run", false) {
 					detail = "simulasi"
@@ -134,7 +134,7 @@ func registerInsightActions(s *server.MCPServer, a *app.App) {
 	s.AddTool(mcp.NewTool("analyze_lead",
 		mcp.WithDescription("Analisis satu leads sekarang: intent, tahap, ringkasan, dan ingatan diperbarui dari chat terakhirnya. "+
 			"Isi chat dikirim ke penyedia AI utama dan memakai kuotanya. Tidak mengirim pesan apa pun. "+
-			"Kalau kontak jelas minta tidak dihubungi lagi, nomornya dicatat STOP secara permanen."+onlyOnRequest),
+			"Kalau kontak jelas minta tidak dihubungi lagi, nomornya dicatat STOP sampai dibatalkan pemilik di dashboard."+onlyOnRequest),
 		argLead, mcp.WithDestructiveHintAnnotation(false),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		id, err := leadID(req)

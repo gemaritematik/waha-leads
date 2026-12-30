@@ -11,6 +11,7 @@ import { ChatGPTPage } from "@/pages/chatgpt";
 import { AIPage } from "@/pages/ai";
 import { AutoReplyPage } from "@/pages/autoreply";
 import { AutoFollowUpPage } from "@/pages/autofollowup";
+import { OptOutsPage } from "@/pages/optouts";
 import { PersonasPage } from "@/pages/personas";
 import { AuditPage } from "@/pages/audit";
 import { InsightsPage } from "@/pages/insights";
@@ -23,7 +24,7 @@ import { ServersPage } from "@/pages/servers";
 import { StatsPage } from "@/pages/stats";
 import { TemplatesPage } from "@/pages/templates";
 
-type Page = "stats" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "autofollowup" | "autoreply" | "personas" | "ai" | "insights" | "audit" | "accounts" | "servers" | "chatgpt" | "mcp";
+type Page = "stats" | "optouts" | "chat" | "followups" | "leads" | "templates" | "files" | "autosend" | "autofollowup" | "autoreply" | "personas" | "ai" | "insights" | "audit" | "accounts" | "servers" | "chatgpt" | "mcp";
 
 export default function App() {
   // Web: tetap masuk setelah refresh dan di tab baru selama token tersimpan.
@@ -41,6 +42,7 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
   const [followCount, setFollowCount] = useState<number | null>(null);
+  const [stopCount, setStopCount] = useState<number | null>(null);
   const [serverCount, setServerCount] = useState<number | null>(null);
 
   const expire = useCallback(() => {
@@ -64,6 +66,19 @@ export default function App() {
       .then((list) => setServerCount(list?.length ?? 0))
       .catch(() => {});
   }, []);
+
+  // Kontak yang mungkin minta berhenti dan belum diputuskan.
+  useEffect(() => {
+    if (!authed) return;
+    const load = () =>
+      api
+        .OptOuts()
+        .then((r) => setStopCount(r.entries.filter((e) => e.review).length))
+        .catch(() => {});
+    void load();
+    const t = setInterval(load, 60_000);
+    return () => clearInterval(t);
+  }, [authed]);
 
   // Setelah login: kalau belum ada server WAHA, langsung ke halaman Server.
   useEffect(() => {
@@ -95,6 +110,7 @@ export default function App() {
     { id: "followups", label: "Follow up hari ini", badge: followCount },
     { id: "leads", label: "Leads" },
     { id: "insights", label: "Intelijen leads" },
+    { id: "optouts", label: "Kontak STOP", badge: stopCount },
     { id: "templates", label: "Template pesan" },
     { id: "files", label: "File siap kirim" },
     { id: "autosend", label: "Auto kirim" },
@@ -162,6 +178,7 @@ export default function App() {
           {page === "personas" && <PersonasPage />}
           {page === "ai" && <AIPage />}
           {page === "insights" && <InsightsPage />}
+          {page === "optouts" && <OptOutsPage onCount={setStopCount} />}
           {page === "audit" && <AuditPage />}
           {page === "accounts" && <AccountsPage onGoServers={() => setPage("servers")} />}
           {page === "servers" && <ServersPage onChanged={refreshServers} />}
