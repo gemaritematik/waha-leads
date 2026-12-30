@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -84,27 +83,6 @@ func migrateAIPrice(db *sql.DB) error {
 		}
 	}
 	return nil
-}
-
-// ---- Permintaan berhenti ----
-
-// optOutRe: permintaan berhenti yang jelas selain "STOP". Sengaja sempit;
-// kalimat lain dinilai AI.
-var optOutRe = regexp.MustCompile(`(?i)\bunsubscribe\b|` +
-	`\b(?:jangan|jgn|gausah|(?:nggak|ngga|gak|ga|tidak|tdk) (?:usah|perlu)|berhenti|stop) (?:pernah |coba |terus |dulu )?(?:menghubungi|hubungi|chat|ngechat|wa|kirim|kirimi|mengirim)(?: \pL+){0,3} lagi\b|` +
-	`\bberhenti (?:menghubungi|mengirim|kirim|chat|wa)\b|\bhapus (?:nomor|nomer|no|kontak) (?:saya|sy|aku|ini)\b`)
-
-// IsOptOut: kontak jelas-jelas minta tidak dihubungi lagi.
-func IsOptOut(body string) bool { return IsStop(body) || optOutRe.MatchString(body) }
-
-// OptOut mencatat permintaan berhenti untuk satu nomor. Permanen.
-func (s *Store) OptOut(ctx context.Context, phone string, ts int64) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO opt_outs (phone, stopped_at) VALUES (?, ?) ON CONFLICT(phone) DO NOTHING`, phone, ts)
-	return err
-}
-
-func (s *Store) OptedOut(ctx context.Context, phone string) (bool, error) {
-	return optedOut(ctx, s.db, phone)
 }
 
 // ---- Analisis ----
@@ -249,7 +227,7 @@ type Signals struct {
 }
 
 const signalCols = `(SELECT COUNT(*) FROM messages m WHERE m.lead_id = leads.id AND m.from_me = 0),
-	EXISTS (SELECT 1 FROM opt_outs o WHERE o.phone = leads.phone), ` + followStep
+	EXISTS (SELECT 1 FROM opt_outs o WHERE o.phone = leads.phone AND o.review = 0), ` + followStep
 
 // LeadSignals: sinyal satu leads.
 func (s *Store) LeadSignals(ctx context.Context, id int64) (*Signals, error) {

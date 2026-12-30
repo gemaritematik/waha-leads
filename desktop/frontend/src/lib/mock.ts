@@ -1,7 +1,7 @@
 // Data contoh untuk mengerjakan tampilan di browser. Semua nama dan nomor fiktif.
 import {
   type QuickReply, SavedFile, STATUSES, queueable, renderTemplate } from "./api";
-import type { Handler, HandlerRef, AutoReply, ReplyConfig, ReplyNumber, ReplyPause, ReplyStatus, InsightConfig, InsightStatus, LeadInsight, AIPreset, AIProvider, FollowUpConfig, FollowUpDraft, FollowUpStatus, Persona, Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, RecapConfig, ServerInfo, Status, Template } from "./api";
+import type { OptOut, Handler, HandlerRef, AutoReply, ReplyConfig, ReplyNumber, ReplyPause, ReplyStatus, InsightConfig, InsightStatus, LeadInsight, AIPreset, AIProvider, FollowUpConfig, FollowUpDraft, FollowUpStatus, Persona, Account, Api, InboxChat, InboxMessage, AutoEvent, AutoSendConfig, AutoSendNumber, AutoSendStatus, Lead, LeadPatch, Message, NumberCheck, NumberPlan, RecapConfig, ServerInfo, Status, Template } from "./api";
 
 const now = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -109,6 +109,10 @@ let personas: Persona[] = [
   { id: 1, name: "Konsultan ramah", instructions: "Kamu konsultan yang hangat dan sabar. Sapa dengan nama, lanjutkan topik terakhir, lalu ajukan satu pertanyaan ringan. Maksimal 3 kalimat.", facts: "Program: [isi nama program]\nBiaya: [isi biaya]" },
 ];
 let insightCfg: InsightConfig = { enabled: false, include_inbound: false, daily_limit: 200 };
+let optOuts: OptOut[] = [
+  { phone: "6281200000901", name: "Ibu Wulan", at: now - 3600, body: "Gak usah kirim brosur lagi kak, saya mau daftar", review: true },
+  { phone: "6281200000902", name: "Pak Joko", at: now - 86400, body: "STOP", review: false },
+];
 let insights: LeadInsight[] = [
   {
     lead_id: 1, name: "Ibu Rina", phone: "6281234567890", label: "Orang tua", status: "membalas", session: "nomor1", score: 78, opt_out: false, needs_human: true,
@@ -477,7 +481,7 @@ export const mockApi: Api = {
   Lead: (id) => {
     const lead = leads.find((l) => l.id === id);
     if (!lead) return Promise.reject("tidak ditemukan");
-    return wait({ lead, messages: messages[id] ?? [] });
+    return wait({ lead, messages: messages[id] ?? [], opt_out: optOuts.find((o) => o.phone === lead.phone) ?? null });
   },
   UpdateLead: (id, p: LeadPatch) => {
     leads = leads.map((l) => {
@@ -714,6 +718,15 @@ export const mockApi: Api = {
   },
   ResolveHandover: async (id) => {
     insights = insights.map((i) => (i.lead_id === id ? { ...i, needs_human: false } : i));
+    await wait(null);
+  },
+  OptOuts: () => wait({ entries: [...optOuts] }),
+  AllowContact: async (phone) => {
+    optOuts = optOuts.filter((o) => o.phone !== phone);
+    await wait(null);
+  },
+  ConfirmOptOut: async (phone) => {
+    optOuts = optOuts.map((o) => (o.phone === phone ? { ...o, review: false } : o));
     await wait(null);
   },
   AIUsage: (days) =>

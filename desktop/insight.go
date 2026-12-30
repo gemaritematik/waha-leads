@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 )
 
@@ -43,4 +44,19 @@ func (a *App) AIUsage(days int) (any, error) {
 func (a *App) AuditLog(before int64) (any, error) {
 	var out any
 	return out, a.call(http.MethodGet, "/api/audit?before="+strconv.FormatInt(before, 10), nil, &out)
+}
+
+// ---- Kontak yang minta berhenti ----
+
+func (a *App) OptOuts() (any, error) {
+	var out any
+	return out, a.call(http.MethodGet, "/api/opt-outs", nil, &out)
+}
+
+func (a *App) AllowContact(phone string) error {
+	return a.call(http.MethodPost, "/api/opt-outs/"+url.PathEscape(phone)+"/allow", nil, nil)
+}
+
+func (a *App) ConfirmOptOut(phone string) error {
+	return a.call(http.MethodPost, "/api/opt-outs/"+url.PathEscape(phone)+"/confirm", nil, nil)
 }

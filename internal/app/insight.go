@@ -438,7 +438,12 @@ func (a *App) analyze(ctx context.Context, prov *store.AIProvider, l *store.Lead
 		return errors.New("tidak ada pesan dari kontak yang tercatat")
 	}
 	in := store.Insight{LeadID: l.ID, AnalyzedTS: max(l.LastInboundAt, msgs[lastIn].TS), Summary: old.Summary, Facts: old.Facts}
-	if body := msgs[lastIn].Body; store.IsOptOut(body) {
+	// Orang sudah memutuskan kontak ini boleh dihubungi lagi setelah pesan itu.
+	allowed, err := a.Store.OptOutAllowed(ctx, l.Phone, msgs[lastIn].TS)
+	if err != nil {
+		return err
+	}
+	if body := msgs[lastIn].Body; store.IsOptOut(body) && !allowed {
 		// Permintaan yang sudah jelas tidak perlu AI.
 		in.Intent, in.Confidence, in.Evidence, in.Stage, in.Source = IntentOptOut, 1, short(body, 200), "selesai", "aturan"
 		if err := a.optOut(ctx, l, msgs[lastIn].TS, "aturan"); err != nil {
@@ -497,7 +502,7 @@ func (a *App) analyze(ctx context.Context, prov *store.AIProvider, l *store.Lead
 		r.Confidence = min(r.Confidence, 0.5)
 	}
 	if r.Intent == IntentOptOut {
-		if real && r.Confidence >= 0.8 {
+		if real && r.Confidence >= 0.8 && !allowed {
 			if err := a.optOut(ctx, l, msgs[lastIn].TS, "ai"); err != nil {
 				return err
 			}
@@ -522,7 +527,7 @@ func (a *App) analyze(ctx context.Context, prov *store.AIProvider, l *store.Lead
 
 // optOut mencatat permintaan berhenti yang ditemukan analisis.
 func (a *App) optOut(ctx context.Context, l *store.Lead, ts int64, by string) error {
-	if done, err := a.Store.OptedOut(ctx, l.Phone); err != nil || done {
+	if old, err := a.Store.OptOutOf(ctx, l.Phone); err != nil || old != nil && !old.Review {
 		return err
 	}
 	if err := a.Store.OptOut(ctx, l.Phone, ts); err != nil {
@@ -530,6 +535,11 @@ func (a *App) optOut(ctx context.Context, l *store.Lead, ts int64, by string) er
 	}
 	a.Audit(ctx, "sistem", "opt_out", fmt.Sprintf("leads %d", l.ID), true, "dikenali oleh "+by)
 	return nil
+}
+
+// AllowContact membatalkan STOP satu nomor.
+func (a *App) AllowContact(ctx context.Context, phone string) error {
+	return a.Store.AllowContact(ctx, phone, a.now())
 }
 
 // Audit mencatat tindakan ke audit log; gagal mencatat tidak membatalkan tindakannya.

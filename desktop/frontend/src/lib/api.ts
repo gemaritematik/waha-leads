@@ -327,6 +327,20 @@ export interface LeadDetail {
   messages: Message[];
   /** Alasan riwayat dari WAHA gagal ditarik; kosong = berhasil. */
   sync_error?: string;
+  /** Permintaan berhenti dari kontak ini; null = tidak ada. */
+  opt_out?: OptOut | null;
+}
+
+/** Kontak yang tidak dikirimi pesan otomatis apa pun. */
+export interface OptOut {
+  phone: string;
+  lead_id?: number;
+  name: string;
+  at: number;
+  /** Pesannya; "" = tidak tercatat atau chatnya sudah dihapus. */
+  body: string;
+  /** Belum pasti minta berhenti; menunggu diputuskan. */
+  review: boolean;
 }
 
 export interface LeadPatch {
@@ -905,6 +919,11 @@ export interface Api {
   AnalyzeLead(id: number): Promise<LeadInsight>;
   SaveMemory(id: number, summary: string, facts: Fact[]): Promise<void>;
   ResolveHandover(id: number): Promise<void>;
+  OptOuts(): Promise<{ entries: OptOut[] }>;
+  /** Boleh dihubungi lagi; STOP yang baru tetap berlaku. */
+  AllowContact(phone: string): Promise<void>;
+  /** Pastikan kontak yang menunggu diputuskan memang minta berhenti. */
+  ConfirmOptOut(phone: string): Promise<void>;
   AIUsage(days: number): Promise<{ days: number; rows: AIUsageRow[] }>;
   /** before 0 = terbaru; selain itu id terakhir dari halaman sebelumnya. */
   AuditLog(before: number): Promise<{ entries: AuditEntry[] }>;
