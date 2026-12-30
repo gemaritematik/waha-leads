@@ -878,6 +878,21 @@ export const mockApi: Api = {
     return wait({ updated }, 400);
   },
   Candidates: async (f) => wait(leads.filter((l) => matchCandidate(l, f)), 250),
+  DeleteLeadsByFilter: async (f, code) => {
+    const hit = (await mockApi.Leads(f.status, f.q, f.server, f.session, f.wa_check, f.label, f.has_draft === undefined ? "" : String(f.has_draft))) ?? [];
+    const kept: Record<string, number> = {};
+    const ids = hit
+      .filter((l) => {
+        const why =
+          l.wa_check === "ok" ? "nomor_valid" : l.last_inbound_at || l.last_outbound_at ? "ada_percakapan" : l.wa_check !== "invalid" && f.wa_check !== "none" ? "nomor_belum_dicek" : "";
+        if (why) kept[why] = (kept[why] ?? 0) + 1;
+        return !why;
+      })
+      .map((l) => l.id)
+      .sort((a, b) => a - b);
+    if (code) leads = leads.filter((l) => !ids.includes(l.id));
+    return { dihapus: !!code, jumlah: ids.length, lead_ids: ids, dilindungi: kept, confirm_code: code || !ids.length ? undefined : "contoh" };
+  },
   DeleteLeads: (ids) => {
     const before = leads.length;
     leads = leads.filter((l) => !ids.includes(l.id));
