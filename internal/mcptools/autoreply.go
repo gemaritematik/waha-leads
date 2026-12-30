@@ -320,17 +320,28 @@ func registerAutoReplyActions(s *server.MCPServer, a *app.App) {
 	s.AddTool(mcp.NewTool("retry_auto_reply",
 		mcp.WithDescription("Coba lagi satu balasan yang gagal, diserahkan ke CS, atau tidak dibalas (reply_id dari auto_reply_history atau auto_reply_status), dua langkah. "+
 			"Tanpa confirm_code: AI menulis ulang dan teksnya ditunjukkan, belum dikirim. Setelah pemilik setuju, panggil lagi dengan confirm_code: teks itu persis dikirim, sekali. "+
-			"Ditolak kalau hasil kirimnya tidak pasti, kontak sudah STOP, CS mengambil alih, ada pesan yang lebih baru, atau sudah lebih dari 12 jam."+onlyOnRequest),
-		mcp.WithNumber("reply_id", mcp.Required(), mcp.Description("ID balasan.")), code, mcp.WithDestructiveHintAnnotation(true),
+			"Ditolak kalau hasil kirimnya tidak pasti, kontak sudah STOP, CS mengambil alih, ada pesan yang lebih baru, atau sudah lebih dari 12 jam. "+
+			"Dengan lead_id sebagai ganti reply_id: AI menjawab semua pesan leads itu yang belum dijawab, juga yang tidak pernah masuk antrean dan di luar jam aktif, sampai 7 hari ke belakang."+onlyOnRequest),
+		mcp.WithNumber("reply_id", mcp.Description("ID balasan. Isi salah satu: reply_id atau lead_id.")),
+		mcp.WithNumber("lead_id", mcp.Description("ID leads yang pesannya belum dijawab.")), code, mcp.WithDestructiveHintAnnotation(true),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		id, err := optInt(req, "reply_id")
-		if err == nil && (id == nil || *id <= 0) {
-			err = errors.New("reply_id wajib diisi; lihat auto_reply_history")
+		if err != nil {
+			return errResult(err)
+		}
+		lead, err := optLead(req)
+		if err == nil && ((id == nil) == (lead == 0) || id != nil && *id <= 0) {
+			err = errors.New("isi salah satu: reply_id (lihat auto_reply_history) atau lead_id")
 		}
 		if err != nil {
 			return errResult(err)
 		}
-		out, err := a.RetryReply(ctx, int64(*id), strings.TrimSpace(req.GetString("confirm_code", "")))
+		var out *app.RetryPreview
+		if code := strings.TrimSpace(req.GetString("confirm_code", "")); lead > 0 {
+			out, err = a.AnswerLead(ctx, app.HandlerRef{LeadID: lead}, code)
+		} else {
+			out, err = a.RetryReply(ctx, int64(*id), code)
+		}
 		if err != nil {
 			return errResult(err)
 		}

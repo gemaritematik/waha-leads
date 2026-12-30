@@ -803,6 +803,8 @@ export interface RetryPreview {
   reply_id: number;
   queued: boolean;
   reply?: string;
+  /** Pesan pelanggan yang dijawab. */
+  incoming?: string;
   /** "siap", atau alasan AI tetap tidak bisa menjawab. */
   result: string;
   error?: string;
@@ -922,6 +924,8 @@ export interface Api {
   /** before 0 = terbaru; selain itu id terakhir dari halaman sebelumnya. */
   /** Tanpa kode: AI menulis ulang, belum dikirim. Dengan kode: teks itu dikirim. */
   RetryAutoReply(id: number, code: string): Promise<RetryPreview>;
+  /** AI menjawab semua pesan leads yang belum dijawab; langkahnya sama dengan RetryAutoReply. */
+  AnswerWithAI(target: HandlerRef, code: string): Promise<RetryPreview>;
   AutoReplyHistory(before: number): Promise<{ entries: AutoReply[] }>;
   /** Simulasi; tidak mengirim dan tidak menyimpan. */
   TestAutoReply(input: { message: string; server: string; session: string; persona_id: number }): Promise<ReplyTest>;

@@ -8,7 +8,8 @@ import { useGuard } from "@/lib/session";
 import { cn, formatDateTime } from "@/lib/utils";
 
 const EVERY = 15_000;
-const CHANGED = "handler-changed"; // semua tampilan ikut diperbarui setelah dipindah
+/** Dikirim setelah pemegang berubah; semua tampilan ikut diperbarui. */
+export const HANDLER_CHANGED = "handler-changed";
 
 const refKey = (r: HandlerRef) => `${r.server}/${r.session}/${r.lead_id}`;
 
@@ -30,11 +31,11 @@ export function useHandlers(refs: HandlerRef[]) {
     };
     load();
     const t = setInterval(() => !document.hidden && load(), EVERY);
-    window.addEventListener(CHANGED, load);
+    window.addEventListener(HANDLER_CHANGED, load);
     return () => {
       alive = false;
       clearInterval(t);
-      window.removeEventListener(CHANGED, load);
+      window.removeEventListener(HANDLER_CHANGED, load);
     };
   }, [guard, key]);
 
@@ -46,7 +47,7 @@ export function useAssign() {
   return useCallback(
     async (refs: HandlerRef[], to: "ai" | "cs") => {
       const r = await guard(api.AssignHandler(refs, to));
-      window.dispatchEvent(new Event(CHANGED));
+      window.dispatchEvent(new Event(HANDLER_CHANGED));
       return r;
     },
     [guard],

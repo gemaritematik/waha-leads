@@ -356,6 +356,11 @@ func (a *App) replyUnable(ctx context.Context, n *store.ReplyNumber, contact str
 	if h := a.now().In(WIB).Hour(); h < n.StartHour || h >= n.EndHour {
 		return fmt.Sprintf("Di luar jam aktif auto balas (%02d-%02d WIB).", n.StartHour, n.EndHour), false
 	}
+	return a.numberUnable(ctx, n, contact)
+}
+
+// numberUnable: replyUnable tanpa jam aktif, untuk balasan yang disetujui orang.
+func (a *App) numberUnable(ctx context.Context, n *store.ReplyNumber, contact string) (reason string, own bool) {
 	found := false
 	for _, acc := range a.InboxAccounts(ctx) {
 		if acc.Phone != "" && acc.Phone == contact {
@@ -594,10 +599,11 @@ func (a *App) sendReply(ctx context.Context, j *store.Reply) bool {
 		a.stopReply(ctx, j, "nomor_mati")
 		return true
 	}
-	why, own := a.replyUnable(ctx, n, j.Contact)
-	if j.Manual && strings.HasPrefix(why, "Di luar jam") {
-		why = "" // sudah disetujui orang
+	unable := a.replyUnable
+	if j.Manual {
+		unable = a.numberUnable // sudah disetujui orang, jadi jam aktif tidak berlaku
 	}
+	why, own := unable(ctx, n, j.Contact)
 	if own || why != "" {
 		a.trace(ctx, j, store.StageEligible, store.TraceFail, why)
 		a.moveReply(ctx, j, store.ReplyHandover, why)
