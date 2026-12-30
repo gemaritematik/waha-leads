@@ -60,6 +60,28 @@ export interface Lead {
   wa_checked_at?: number;
 }
 
+/** Filter hapus massal; sama dengan filter halaman Leads. */
+export interface LeadDeleteFilter {
+  status: string;
+  wa_check: string;
+  label: string;
+  q: string;
+  server: string;
+  session: string;
+  has_draft?: boolean;
+}
+
+export interface LeadDeleteResult {
+  dihapus: boolean;
+  jumlah: number;
+  lead_ids: number[];
+  /** Cocok dengan filter tapi tidak pernah ikut dihapus: alasan → jumlah. */
+  dilindungi?: Record<string, number>;
+  sisa?: number;
+  dilewati?: number[];
+  confirm_code?: string;
+}
+
 /** Calon leads yang boleh diberi pesan auto kirim. */
 export const queueable = (l: Lead) => l.status === "belum_dichat" && !l.last_outbound_at && !l.last_inbound_at;
 
@@ -948,8 +970,10 @@ export interface Api {
   ApplyDrafts(input: DraftInput): Promise<{ updated: number }>;
   /** Calon leads yang cocok dengan filter, untuk ditinjau sebelum diisi pesan. */
   Candidates(filter: CandidateFilter): Promise<Lead[]>;
-  /** Pindahkan banyak leads ke satu nomor WA; server & session kosong melepaskan. */
   DeleteLeads(ids: number[]): Promise<{ deleted: number }>;
+  /** code "" = pratinjau, belum menghapus apa pun. */
+  DeleteLeadsByFilter(filter: LeadDeleteFilter, code: string): Promise<LeadDeleteResult>;
+  /** Pindahkan banyak leads ke satu nomor WA; server & session kosong melepaskan. */
   AssignLeads(input: { lead_ids: number[]; server: string; session: string }): Promise<{ updated: number }>;
   /** day "" = hari ini WIB; days = panjang tren (default 14);
    *  session "" = semua nomor WA. */

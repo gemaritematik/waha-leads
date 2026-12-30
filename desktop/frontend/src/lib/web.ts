@@ -246,6 +246,7 @@ export const webApi: Api = {
     request("GET", `/api/autoreply/chat?server=${enc(server)}&session=${enc(session)}&lead_id=${leadId}`),
   ApplyDrafts: (input) => request("POST", "/api/leads/drafts", input),
   DeleteLeads: (ids) => request("POST", "/api/leads/delete", { lead_ids: ids }),
+  DeleteLeadsByFilter: (filter, code) => request("POST", "/api/leads/delete-filter", { ...filter, confirm_code: code }),
   AssignLeads: (input) => request("POST", "/api/leads/assign", input),
   Candidates: (f) =>
     request(

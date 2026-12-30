@@ -63,9 +63,10 @@ type App struct {
 	clients map[string]*waha.Client
 	names   []string // urutan sesuai waktu ditambahkan
 
-	mu      sync.Mutex
-	pending map[string]pendingSend
-	deletes map[string]pendingDelete // hapus sesi yang menunggu konfirmasi
+	mu          sync.Mutex
+	pending     map[string]pendingSend
+	deletes     map[string]pendingDelete     // hapus sesi yang menunggu konfirmasi
+	leadDeletes map[string]pendingLeadDelete // hapus leads yang menunggu konfirmasi
 
 	// Halaman Chat: cache daftar nomor dan nomor di balik @lid.
 	inbox inboxCache
