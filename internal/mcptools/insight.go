@@ -134,7 +134,7 @@ func registerInsightActions(s *server.MCPServer, a *app.App) {
 	s.AddTool(mcp.NewTool("analyze_lead",
 		mcp.WithDescription("Analisis satu leads sekarang: intent, tahap, ringkasan, dan ingatan diperbarui dari chat terakhirnya. "+
 			"Isi chat dikirim ke penyedia AI utama dan memakai kuotanya. Tidak mengirim pesan apa pun. "+
-			"Kalau kontak jelas minta tidak dihubungi lagi, nomornya dicatat STOP secara permanen."+onlyOnRequest),
+			"Kalau kontak jelas minta tidak dihubungi lagi, nomornya dicatat STOP sampai dibatalkan pemilik di dashboard."+onlyOnRequest),
 		argLead, mcp.WithDestructiveHintAnnotation(false),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		id, err := leadID(req)

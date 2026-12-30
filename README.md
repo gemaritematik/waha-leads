@@ -100,7 +100,7 @@ Di dashboard, halaman Chat: tombol lampiran, tarik-lepas, atau tempel. JPG, PNG,
 ## Kontak STOP
 
 - **Jelas minta berhenti** (seluruh pesannya, misalnya `STOP`, `stop ya kak`, `jangan hubungi saya lagi`, `hapus nomor saya`): nomornya tidak dikirimi auto kirim, auto follow up, atau auto balas lagi, juga setelah chat atau leads-nya dihapus.
-- **Belum pasti** (kata-katanya mirip, tapi ada isi lain, misalnya `gak usah kirim brosur lagi, saya mau daftar`): kiriman otomatis ditahan dan kontaknya masuk **Perlu diputuskan** di menu *Kontak STOP*. Kalau auto balas menyala, pesannya juga masuk *Perlu dijawab CS*. Leads-nya tetap ikut rekap.
+- **Belum pasti** (kata-katanya mirip, tapi ada isi lain, misalnya `gak usah kirim brosur lagi, saya mau daftar`): kiriman otomatis ditahan dan kontaknya masuk **Perlu diputuskan** di menu *Kontak STOP*. Kalau auto balas menyala, pesannya juga masuk *Perlu dijawab CS*.
 - **Batalkan** dari menu itu atau dari panel leads. Pesan lama tidak dihitung lagi; STOP yang baru tetap berlaku. Tercatat di audit log.
 - Saat pertama kali dibuka, nomor yang diblokir versi lama dinilai ulang dari pesannya. Yang belum pasti pindah ke *Perlu diputuskan*, bukan langsung dibuka.
 
