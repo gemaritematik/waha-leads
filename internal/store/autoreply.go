@@ -885,9 +885,10 @@ func (s *Store) DiscardReply(ctx context.Context, id int64, now time.Time) (bool
 }
 
 // StaleReplies: draft dan yang siap kirim, tapi pesan pelanggannya lebih lama
-// dari batasnya.
+// dari batasnya. Yang baru saja disetujui orang selalu sempat dikirim, setua
+// apa pun pesannya.
 func (s *Store) StaleReplies(ctx context.Context, auto, draft time.Time) ([]Reply, error) {
-	return s.queryReplies(ctx, `WHERE (j.status = 'ready' AND j.last_ts < ?) OR (j.status IN ('review','approved') AND j.last_ts < ?)`, auto.Unix(), draft.Unix())
+	return s.queryReplies(ctx, `WHERE (j.status = 'ready' AND j.last_ts < ?) OR (j.status IN ('review','approved') AND j.last_ts < ? AND (j.status = 'review' OR j.updated_at < ?))`, auto.Unix(), draft.Unix(), auto.Unix())
 }
 
 // CountAutoReplies: balasan tanpa persetujuan orang ke satu kontak sejak waktu
