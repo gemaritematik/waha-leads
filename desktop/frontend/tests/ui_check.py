@@ -162,6 +162,35 @@ def main() -> int:
 
         check("hapus leads: dari panel dan massal", delete_leads)
 
+        def delete_by_filter():
+            page.locator("aside nav").get_by_text("Leads", exact=True).click()
+            tab(page, "Semua").click()
+            hapus, dlg = page.get_by_role("button", name="Hapus sesuai filter"), page.get_by_role("dialog")
+            wa = page.get_by_label("Filter status nomor WA")
+            expect(hapus).to_be_disabled()
+            total = tab_count(page, "Semua")
+            # Nomor valid tidak pernah ikut.
+            wa.select_option("ok")
+            hapus.click()
+            expect(dlg.get_by_text("Tidak ada yang bisa dihapus")).to_be_visible()
+            expect(dlg.get_by_text("nomornya valid")).to_be_visible()
+            dlg.get_by_role("button", name="Tutup").click()
+            wa.select_option("invalid")
+            tab(page, "Belum dichat").click()
+            hapus.click()
+            n = len(dlg.locator("[data-delete-ids]").inner_text().split(","))
+            expect(dlg.get_by_text("Filter: Belum dichat, WA tidak valid.")).to_be_visible()
+            dlg.get_by_role("button", name="Batal").click()
+            expect(tab(page, "Semua")).to_have_text(re.compile(rf"{total}$"))
+            hapus.click()
+            dlg.get_by_role("button", name=f"Hapus {n} leads").click()
+            expect(page.get_by_text(f"{n} leads dihapus.")).to_be_visible()
+            expect(tab(page, "Semua")).to_have_text(re.compile(rf"{total - n}$"))
+            wa.select_option("")
+            tab(page, "Semua").click()
+
+        check("hapus leads sesuai filter: pratinjau, yang dilindungi, konfirmasi", delete_by_filter)
+
         def delete_chat():
             page.locator("aside nav").get_by_text("Chat", exact=True).click()
             items = page.get_by_role("tab", name=re.compile("^Semua"))
