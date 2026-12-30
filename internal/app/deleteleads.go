@@ -184,7 +184,7 @@ func describeLeadDelete(t store.LeadDelete) string {
 	return strings.Join(out, " ")
 }
 
-// idRanges meringkas ID terurut: 1-3,7.
+// idRanges meringkas ID terurut: 1-3, 7.
 func idRanges(ids []int64) string {
 	var out []string
 	for i := 0; i < len(ids); {
@@ -199,5 +199,5 @@ func idRanges(ids []int64) string {
 		}
 		i = j + 1
 	}
-	return strings.Join(out, ",")
+	return strings.Join(out, ", ")
 }
