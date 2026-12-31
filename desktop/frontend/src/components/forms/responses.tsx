@@ -199,7 +199,11 @@ export function ResponseView({ id, meta, onChanged, onRemoved }: { id: number; m
             {waiting ? "Sedang dianalisis…" : ai ? "Analisis ulang" : "Analisis"}
           </Button>
         </div>
-        {ai?.status === "failed" && <p className="mt-2 text-danger">Gagal: {ai.error}</p>}
+        {ai?.error && ai.status !== "completed" && (
+          <p className="mt-2 text-danger">
+            {ai.status === "failed" ? "Gagal" : "Belum berhasil, dicoba lagi sebentar lagi"}: {ai.error}
+          </p>
+        )}
         {ai?.result?.summary && (
           <div className="mt-2 space-y-3">
             <p>{ai.result.summary}</p>

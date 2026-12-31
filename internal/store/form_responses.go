@@ -489,9 +489,9 @@ func (s *Store) ListResponses(ctx context.Context, f ResponseFilter) ([]*FormRes
 	return out, total, s.fillAnswers(ctx, out)
 }
 
-// AttentionCount: jawaban yang ditandai perlu perhatian dan belum ditinjau.
+// AttentionCount: jawaban yang masih ditandai perlu perhatian.
 func (s *Store) AttentionCount(ctx context.Context) (n int, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM form_responses r JOIN forms f ON f.id = r.form_id WHERE f.deleted_at = 0 AND r.attention = 1 AND r.review = 'baru' AND r.archived = 0`).Scan(&n)
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM form_responses r JOIN forms f ON f.id = r.form_id WHERE f.deleted_at = 0 AND r.attention = 1 AND r.archived = 0`).Scan(&n)
 	return n, err
 }
 

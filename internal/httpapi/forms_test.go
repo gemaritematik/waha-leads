@@ -814,6 +814,11 @@ func TestWorkflowFormulir(t *testing.T) {
 		t.Errorf("nama tertimpa: %s", l.Name)
 	}
 	fe.ok("PATCH", fmt.Sprintf("/api/form-responses/%d", r[0].ID), map[string]any{"review_status": "ditinjau"}, nil)
+	var att struct{ Count int }
+	fe.ok("GET", "/api/forms/attention", nil, &att)
+	if att.Count != 0 {
+		t.Errorf("jawaban yang sudah ditinjau masih perlu perhatian: %d", att.Count)
+	}
 	fe.app.FormTick(ctx)
 	if x, _ = fe.app.Store.LeadExtra(ctx, l.ID); len(x.Tags) != 2 {
 		t.Errorf("pemicu ditinjau: %+v", x.Tags)

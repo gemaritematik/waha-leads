@@ -440,7 +440,7 @@ func (a *App) TestWorkflow(ctx context.Context, formID, responseID int64, event 
 			r.Answers = append(r.Answers, forms.Value{FieldID: id, Value: v})
 		}
 	}
-	out := &WorkflowTest{Event: event, DryRun: true, Actions: []TestedAction{}, Note: "Simulasi: jawaban selalu disimpan, tindakan di bawah tidak dijalankan."}
+	out := &WorkflowTest{Event: event, DryRun: true, Actions: []TestedAction{}, Note: "Ini simulasi, tidak ada tindakan yang dijalankan."}
 	if !f.Workflow.Enabled {
 		out.Note = "Workflow sedang dimatikan, jadi hanya jawaban yang disimpan."
 	}

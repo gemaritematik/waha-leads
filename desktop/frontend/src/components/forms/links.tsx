@@ -132,10 +132,12 @@ export function LinkRow({ link: l, title, onChanged }: { link: FormLink; title: 
         {live && (
           <>
             {l.url && <CopyButton text={l.url} label="Salin link" />}
-            <Button size="sm" onClick={() => setSending(!sending)}>
-              <Send />
-              Kirim…
-            </Button>
+            {l.status !== "submitted" && (
+              <Button size="sm" onClick={() => setSending(!sending)}>
+                <Send />
+                Kirim…
+              </Button>
+            )}
             <Button size="icon" variant="ghost" aria-label="Matikan link" title="Matikan link" onClick={() => confirm("Matikan link ini? Link tidak bisa dibuka lagi.") && guard(forms.revoke(l.id)).then(onChanged).catch((e) => setError(errorText(e)))}>
               <Ban />
             </Button>

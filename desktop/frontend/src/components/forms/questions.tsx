@@ -1,6 +1,6 @@
 // Penyusun pertanyaan: ubah di tempat, geser untuk mengurutkan.
 import { ArrowDown, ArrowUp, Copy, GripVertical, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, NativeSelect, Textarea } from "@/components/ui/input";
 import { Check } from "@/components/forms/parts";
@@ -29,14 +29,17 @@ function TypeSelect({ meta, value, onChange }: { meta: Meta; value: string; onCh
 
 function Options({ list, prefix, word, onChange }: { list: Option[]; prefix: string; word: string; onChange: (l: Option[]) => void }) {
   const box = useRef<HTMLDivElement>(null);
+  const added = useRef(false);
+  // Sebelum layar digambar, supaya ketikan berikutnya langsung masuk ke pilihan baru.
+  useLayoutEffect(() => {
+    if (!added.current) return;
+    added.current = false;
+    const inputs = box.current?.querySelectorAll("input");
+    inputs?.[inputs.length - 1]?.select();
+  }, [list]);
   const add = () => {
+    added.current = true;
     onChange([...list, { id: newID(prefix), label: `${word} ${list.length + 1}` }]);
-    requestAnimationFrame(() => {
-      const inputs = box.current?.querySelectorAll("input");
-      const last = inputs?.[inputs.length - 1];
-      last?.focus();
-      last?.select();
-    });
   };
   const move = (i: number, by: number) => {
     const n = [...list];

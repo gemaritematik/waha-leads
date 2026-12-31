@@ -435,7 +435,7 @@ func (a *App) checkFormSend(ctx context.Context, id int64) (*store.FormLink, *st
 		return nil, nil, errors.New(why)
 	}
 	if !strings.HasPrefix(k.URL, "https://") {
-		return nil, nil, errors.New("alamat publik belum diatur; isi di Pengaturan > Website publik")
+		return nil, nil, errors.New("alamat publik belum diatur; isi alamat https di Pengaturan umum > Situs publik")
 	}
 	l, err := a.Store.GetLead(ctx, k.LeadID)
 	if err != nil {
@@ -541,6 +541,7 @@ func (a *App) ReviewResponse(ctx context.Context, actor string, id int64, in Rev
 			return nil, fmt.Errorf("status tinjauan harus salah satu dari: %s", strings.Join(store.ReviewStates, ", "))
 		}
 		r.Review = *in.Review
+		r.Attention = r.Attention && r.Review == "baru" // sudah dibuka orang
 	}
 	if in.Note != nil {
 		if r.Note = strings.TrimSpace(*in.Note); len(r.Note) > 5000 {
