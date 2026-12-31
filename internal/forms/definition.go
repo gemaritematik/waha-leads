@@ -104,6 +104,17 @@ type Option struct {
 	Label string `json:"label"`
 }
 
+// UnmarshalJSON juga menerima teks biasa: "Ya" sama dengan {"label": "Ya"}.
+func (o *Option) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*o = Option{Label: s}
+		return nil
+	}
+	type plain Option
+	return json.Unmarshal(b, (*plain)(o))
+}
+
 type Field struct {
 	// ID tetap selamanya: jawaban lama merujuk ke sini.
 	ID          string   `json:"id"`

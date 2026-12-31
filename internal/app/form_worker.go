@@ -605,3 +605,12 @@ func (a *App) analyzeResponse(ctx context.Context, id int64) (json.RawMessage, s
 	b, err := json.Marshal(out)
 	return b, prov.Model, err
 }
+
+// RetryRun mengulang satu tindakan workflow yang gagal.
+func (a *App) RetryRun(ctx context.Context, id int64) error {
+	if err := a.Store.RetryRun(ctx, id); err != nil {
+		return err
+	}
+	a.kickForms()
+	return nil
+}

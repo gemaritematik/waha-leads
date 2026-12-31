@@ -696,3 +696,76 @@ func (a *App) LeadForms(ctx context.Context, leadID int64) (*LeadForms, error) {
 	out.Extra, err = a.Store.LeadExtra(ctx, leadID)
 	return out, err
 }
+
+// FormSummary: formulir di daftar, tanpa isi pertanyaannya.
+type FormSummary struct {
+	ID        int64  `json:"id"`
+	Title     string `json:"title"`
+	Slug      string `json:"slug"`
+	URL       string `json:"url"`
+	Status    string `json:"status"`
+	Version   int    `json:"version"`
+	Changed   bool   `json:"has_unpublished_changes"`
+	Category  string `json:"category"`
+	Product   string `json:"product"`
+	Campaign  string `json:"campaign"`
+	Contact   string `json:"contact"`
+	Questions int    `json:"questions"`
+	Responses int    `json:"responses"`
+	LastAt    int64  `json:"last_response_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+func (a *App) FormSummaries(ctx context.Context, f store.FormFilter) ([]FormSummary, int, error) {
+	list, total, err := a.Store.ListForms(ctx, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]FormSummary, 0, len(list))
+	for _, x := range list {
+		n := 0
+		x.Draft.Each(func(_ int, q *forms.Field) {
+			if !forms.IsLayout(q.Type) {
+				n++
+			}
+		})
+		out = append(out, FormSummary{x.ID, x.Title, x.Slug, a.FormURL(ctx, x.Slug), x.Status, x.Version, x.Changed, x.Settings.Category, x.Settings.Product, x.Settings.Campaign, x.Settings.Contact, n, x.Responses, x.LastAt, x.UpdatedAt})
+	}
+	return out, total, nil
+}
+
+// FormView: formulir lengkap beserta alamat publiknya.
+type FormView struct {
+	*store.Form
+	URL string `json:"url"`
+}
+
+func (a *App) FormView(ctx context.Context, f *store.Form, err error) (*FormView, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &FormView{f, a.FormURL(ctx, f.Slug)}, nil
+}
+
+// FormReport: analitik satu formulir, atau semua formulir kalau formID 0.
+func (a *App) FormReport(ctx context.Context, formID int64, days int) (*store.FormAnalytics, error) {
+	if days == 0 {
+		days = 30
+	}
+	if days < 1 || days > 366 {
+		return nil, errors.New("rentang antara 1 dan 366 hari")
+	}
+	var f *store.Form
+	var err error
+	if formID > 0 {
+		if f, err = a.Store.GetForm(ctx, formID); err != nil {
+			return nil, err
+		}
+	}
+	out, err := a.Store.FormAnalytics(ctx, formID, days, a.now())
+	if err != nil || f == nil {
+		return out, err
+	}
+	out.Fields, err = a.Store.FieldAnalytics(ctx, f)
+	return out, err
+}

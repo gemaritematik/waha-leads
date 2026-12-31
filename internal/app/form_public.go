@@ -96,7 +96,7 @@ func (a *App) OpenForm(ctx context.Context, slug, token string) (*PublicForm, er
 	} else if p.Editing != nil && p.Editing.LinkID > 0 {
 		id = p.Editing.LeadID
 	}
-	if id > 0 && p.Closed == "" {
+	if id > 0 && p.Closed == "" && f.Settings.Contact != forms.ContactAnonymous {
 		if p.lead, err = a.Store.GetLead(ctx, id); err != nil {
 			return nil, err
 		}
@@ -228,7 +228,15 @@ type SubmitResult struct {
 	EditToken   string `json:"edit_token,omitempty"`
 }
 
-var errSpam = errors.New("Kiriman terlalu cepat atau tidak dikenali. Tunggu beberapa detik lalu kirim lagi.")
+// PublicError: pesan yang aman dan memang untuk dibaca pengisi formulir. Galat
+// lain hanya boleh dijawab dengan pesan umum.
+type PublicError string
+
+func (e PublicError) Error() string { return string(e) }
+
+func publicErrorf(format string, args ...any) error { return PublicError(fmt.Sprintf(format, args...)) }
+
+const errSpam = PublicError("Kiriman terlalu cepat atau tidak dikenali. Tunggu beberapa detik lalu kirim lagi.")
 
 const (
 	minFillTime = 2 * time.Second
@@ -260,7 +268,7 @@ func (a *App) SubmitForm(ctx context.Context, p *PublicForm, in SubmitInput) (*S
 		return nil, ErrFormClosed{"Ini hanya pratinjau; jawaban tidak dikirim."}
 	}
 	if len(in.Key) < 16 || len(in.Key) > 64 {
-		return nil, errors.New("Muat ulang halaman ini lalu coba lagi.")
+		return nil, PublicError("Muat ulang halaman ini lalu coba lagi.")
 	}
 	done := &SubmitResult{Message: or(p.Def.Success, "Terima kasih, jawaban Anda sudah kami terima."), RedirectURL: s.RedirectURL}
 	if p.Closed != "" {
@@ -321,7 +329,7 @@ func (a *App) SubmitForm(ctx context.Context, p *PublicForm, in SubmitInput) (*S
 			}
 		}
 		if s.Contact == forms.ContactRequired && n.Respondent == "" {
-			return nil, errors.New("Nomor WhatsApp wajib diisi.")
+			return nil, PublicError("Nomor WhatsApp wajib diisi.")
 		}
 	}
 	if s.AllowEdit {
@@ -361,24 +369,24 @@ func (a *App) UploadFormFile(ctx context.Context, p *PublicForm, fieldID, filena
 	}
 	f := p.Def.Field(fieldID)
 	if f == nil || f.Type != forms.File {
-		return nil, errors.New("Pertanyaan ini tidak menerima file.")
+		return nil, PublicError("Pertanyaan ini tidak menerima file.")
 	}
 	mimetype, err := checkFile(data)
 	if err != nil {
-		return nil, errors.New("File harus JPG, PNG, atau PDF dan tidak boleh kosong.")
+		return nil, PublicError("File harus JPG, PNG, atau PDF dan tidak boleh kosong.")
 	}
 	if len(f.FileTypes) > 0 && !slices.Contains(f.FileTypes, forms.FileType(mimetype)) {
-		return nil, fmt.Errorf("Jenis file harus %s.", strings.ToUpper(strings.Join(f.FileTypes, ", ")))
+		return nil, publicErrorf("Jenis file harus %s.", strings.ToUpper(strings.Join(f.FileTypes, ", ")))
 	}
 	if len(data) > f.MaxFileMB<<20 {
-		return nil, fmt.Errorf("File terlalu besar (maksimal %d MB).", f.MaxFileMB)
+		return nil, publicErrorf("File terlalu besar (maksimal %d MB).", f.MaxFileMB)
 	}
 	// Unggahan yang tidak pernah dikirim dibuang setelah sehari; sampai saat itu
 	// jumlahnya dibatasi supaya disk tidak bisa dipenuhi orang iseng.
 	if loose, _, err := a.Store.PendingFormFiles(ctx, p.Form.ID, 0); err != nil {
 		return nil, err
 	} else if len(loose) >= 300 {
-		return nil, errors.New("Unggahan sedang penuh. Coba lagi nanti.")
+		return nil, PublicError("Unggahan sedang penuh. Coba lagi nanti.")
 	}
 	ref := forms.FileRef{ID: rand.Text(), Name: cleanFilename(filename, mimetype), Mimetype: mimetype, Size: int64(len(data))}
 	if err := os.MkdirAll(a.formDir(), 0o700); err != nil {
