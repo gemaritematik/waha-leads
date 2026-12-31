@@ -707,7 +707,7 @@ func TestLinkPersonal(t *testing.T) {
 
 func TestUbahJawaban(t *testing.T) {
 	fe := setupForms(t)
-	f := fe.form(sampleForm, map[string]any{"allow_edit": true}, nil, true)
+	f := fe.form(sampleForm, map[string]any{"allow_edit": true, "notify": true}, nil, true)
 	out := fe.fill("/f/"+f.Slug, map[string]any{"nama": "Ani", "wa": "081234567890", "kelas": "pagi"})
 	if len(out.EditToken) < 26 {
 		t.Fatalf("token ubah: %+v", out)
@@ -723,6 +723,50 @@ func TestUbahJawaban(t *testing.T) {
 	list := fe.responses(fmt.Sprintf("form_id=%d", f.ID))
 	if len(list) != 1 || list[0].text("Nama") != "Ani S" || list[0].text("Kenapa malam?") != "Kerja" {
 		t.Fatalf("perubahan jawaban: %+v", list)
+	}
+
+	// Diubah lagi setelah ditinjau: perlu dilihat lagi, dan nomornya ikut berubah.
+	one := fmt.Sprintf("/api/form-responses/%d", list[0].ID)
+	fe.ok("PATCH", one, map[string]any{"review_status": "selesai"}, nil)
+	c, _ = fe.open(path)
+	if code, _ := fe.send(path, c, map[string]any{"nama": "Ani S", "wa": "081234567899", "kelas": "pagi"}); code != 200 {
+		t.Fatalf("simpan perubahan kedua: %d", code)
+	}
+	var d struct {
+		Respondent string
+		Attention  bool              `json:"needs_attention"`
+		Review     string            `json:"review_status"`
+		Events     []store.FormEvent `json:"activity"`
+	}
+	fe.ok("GET", one, nil, &d)
+	if d.Respondent != "6281234567899" || !d.Attention || d.Review != "baru" {
+		t.Errorf("setelah diubah: %+v", d)
+	}
+	old := ""
+	for _, e := range d.Events {
+		if e.Kind == "updated" {
+			old += e.Detail + "|"
+		}
+	}
+	if !strings.Contains(old, "Nama: Ani;") || strings.Contains(old, "{") {
+		t.Errorf("riwayat perubahan: %q", old)
+	}
+}
+
+func TestTerbitSaatDitutup(t *testing.T) {
+	fe := setupForms(t)
+	f := fe.form(sampleForm, map[string]any{"product": "Kursus Renang"}, nil, true)
+	url := fmt.Sprintf("/api/forms/%d", f.ID)
+	fe.ok("POST", url+"/close", nil, nil)
+	var got struct{ Status string }
+	fe.ok("POST", url+"/publish", map[string]any{}, &got)
+	if got.Status != "closed" {
+		t.Errorf("menerbitkan membuka formulir yang ditutup: %s", got.Status)
+	}
+	var list struct{ Total int }
+	fe.ok("GET", "/api/forms?q=renang", nil, &list)
+	if list.Total != 1 {
+		t.Errorf("cari produk: %d", list.Total)
 	}
 }
 
@@ -949,6 +993,20 @@ func TestMasaSimpanDanAnalitik(t *testing.T) {
 	fe.app.CleanForms(context.Background())
 	if l := fe.responses(""); len(l) != 1 || l[0].text("Nama") != "B" {
 		t.Errorf("masa simpan: %+v", l)
+	}
+	// Formulir yang dihapus tetap mengikuti masa simpannya.
+	left := func() (n int) {
+		n, _, err := fe.app.Store.DeleteResponses(context.Background(), "r.id < 0 OR r.form_id = ?", f.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	fe.ok("DELETE", fmt.Sprintf("/api/forms/%d", f.ID), nil, nil)
+	fe.now = fe.now.AddDate(0, 0, 11)
+	fe.app.CleanForms(context.Background())
+	if n := left(); n != 0 {
+		t.Errorf("jawaban formulir terhapus melewati masa simpan: %d", n)
 	}
 }
 

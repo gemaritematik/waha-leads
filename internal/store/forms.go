@@ -282,7 +282,7 @@ func (s *Store) ListForms(ctx context.Context, f FormFilter) ([]*Form, int, erro
 	add("f.product = ?", f.Product)
 	add("f.campaign = ?", f.Campaign)
 	if f.Q != "" {
-		where, args = append(where, `(instr(lower(f.title), lower(?)) > 0 OR instr(f.slug, lower(?)) > 0)`), append(args, f.Q, f.Q)
+		where, args = append(where, `(instr(lower(f.title), lower(?)) > 0 OR instr(f.slug, lower(?)) > 0 OR instr(lower(f.product), lower(?)) > 0 OR instr(lower(f.campaign), lower(?)) > 0)`), append(args, f.Q, f.Q, f.Q, f.Q)
 	}
 	cond := `WHERE ` + strings.Join(where, " AND ")
 	var total int
@@ -303,6 +303,26 @@ func (s *Store) ListForms(ctx context.Context, f FormFilter) ([]*Form, int, erro
 		out = append(out, x)
 	}
 	return out, total, rows.Err()
+}
+
+// FormRetention: formulir yang membatasi masa simpan jawaban (hari). Yang sudah
+// dihapus ikut, karena jawabannya masih tersimpan.
+func (s *Store) FormRetention(ctx context.Context) (map[int64]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, json_extract(settings, '$.retention_days') FROM forms WHERE json_extract(settings, '$.retention_days') > 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var days int
+		if err := rows.Scan(&id, &days); err != nil {
+			return nil, err
+		}
+		out[id] = days
+	}
+	return out, rows.Err()
 }
 
 func toJSON(v any) string {
@@ -379,7 +399,7 @@ func saveForm(ctx context.Context, tx *sql.Tx, f *Form, now time.Time) error {
 }
 
 // PublishForm membekukan draft jadi versi baru (kalau isinya berubah) dan
-// membuka formulirnya.
+// membuka formulirnya. Formulir yang sengaja ditutup tetap tertutup.
 func (s *Store) PublishForm(ctx context.Context, f *Form, actor string, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -393,7 +413,10 @@ func (s *Store) PublishForm(ctx context.Context, f *Form, actor string, now time
 			return err
 		}
 	}
-	f.Status, f.PublishedAt = forms.Published, now.Unix()
+	if f.Status != forms.Closed {
+		f.Status = forms.Published
+	}
+	f.PublishedAt = now.Unix()
 	if err := saveForm(ctx, tx, f, now); err != nil {
 		return err
 	}

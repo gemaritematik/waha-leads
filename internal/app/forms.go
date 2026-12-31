@@ -27,7 +27,12 @@ type formState struct {
 	kick     chan struct{}
 	mu       sync.Mutex
 	previews map[string]formPreview
-	sends    map[string]int64 // kode konfirmasi kirim → link formulir
+	sends    map[string]linkSend // kode konfirmasi kirim → link formulir
+}
+
+type linkSend struct {
+	link  int64
+	actor string
 }
 
 type formPreview struct {
@@ -177,7 +182,7 @@ func (a *App) EditForm(ctx context.Context, id, rev int64, change func(*store.Fo
 func (a *App) UpdateForm(ctx context.Context, id int64, in FormInput) (*store.Form, error) {
 	return a.EditForm(ctx, id, in.Rev, func(f *store.Form) error {
 		if f.Status == forms.Archived {
-			return errors.New("formulir diarsipkan; buka dulu dari arsip")
+			return errors.New("formulir diarsipkan; keluarkan dulu dari arsip di dashboard")
 		}
 		if in.Slug != nil {
 			s, err := cleanSlug(*in.Slug)
@@ -213,7 +218,7 @@ func (a *App) UpdateForm(ctx context.Context, id int64, in FormInput) (*store.Fo
 func (a *App) EditDefinition(ctx context.Context, id int64, change func(*forms.Definition) error) (*store.Form, error) {
 	return a.EditForm(ctx, id, 0, func(f *store.Form) error {
 		if f.Status == forms.Archived {
-			return errors.New("formulir diarsipkan; buka dulu dari arsip")
+			return errors.New("formulir diarsipkan; keluarkan dulu dari arsip di dashboard")
 		}
 		if err := change(&f.Draft); err != nil {
 			return err
@@ -234,7 +239,7 @@ func (a *App) PublishForm(ctx context.Context, actor string, id, rev int64) (*st
 		return nil, store.ErrConflict
 	}
 	if f.Status == forms.Archived {
-		return nil, errors.New("formulir diarsipkan; buka dulu dari arsip")
+		return nil, errors.New("formulir diarsipkan; keluarkan dulu dari arsip di dashboard")
 	}
 	if err := a.checkForm(f, true); err != nil {
 		return nil, err
@@ -453,7 +458,7 @@ func (a *App) checkFormSend(ctx context.Context, id int64) (*store.FormLink, *st
 
 // PrepareFormLink membuat pratinjau kiriman link lewat jalur kirim biasa:
 // nomor dicek, jeda kontak baru berlaku, dan belum ada yang terkirim.
-func (a *App) PrepareFormLink(ctx context.Context, id int64, server, session, text string) (*SendPreview, error) {
+func (a *App) PrepareFormLink(ctx context.Context, actor string, id int64, server, session, text string) (*SendPreview, error) {
 	k, l, err := a.checkFormSend(ctx, id)
 	if err != nil {
 		return nil, err
@@ -473,9 +478,9 @@ func (a *App) PrepareFormLink(ctx context.Context, id int64, server, session, te
 	a.forms.mu.Lock()
 	defer a.forms.mu.Unlock()
 	if a.forms.sends == nil || len(a.forms.sends) > 1000 {
-		a.forms.sends = map[string]int64{}
+		a.forms.sends = map[string]linkSend{}
 	}
-	a.forms.sends[p.ConfirmCode] = id
+	a.forms.sends[p.ConfirmCode] = linkSend{id, actor}
 	return p, nil
 }
 
@@ -483,35 +488,35 @@ func (a *App) PrepareFormLink(ctx context.Context, id int64, server, session, te
 // diperiksa lagi karena bisa berubah sejak pratinjau.
 func (a *App) ConfirmFormLink(ctx context.Context, code string) (*store.FormLink, error) {
 	a.forms.mu.Lock()
-	id, ok := a.forms.sends[code]
+	sent, ok := a.forms.sends[code]
 	a.forms.mu.Unlock()
 	if !ok {
 		return nil, errors.New("kode konfirmasi tidak dikenal atau kedaluwarsa; buat pratinjau lagi")
 	}
-	if _, _, err := a.checkFormSend(ctx, id); err != nil {
+	if _, _, err := a.checkFormSend(ctx, sent.link); err != nil {
 		a.CancelSend(code)
 		return nil, err
 	}
 	if msg, _, err := a.ConfirmSend(ctx, code); err != nil && msg == nil {
 		return nil, err
 	}
-	return a.FormLink(context.WithoutCancel(ctx), id)
+	return a.FormLink(context.WithoutCancel(ctx), sent.link)
 }
 
 // formLinkSent dipanggil ConfirmSend setelah pesan terkirim, dari mana pun
 // konfirmasinya.
 func (a *App) formLinkSent(ctx context.Context, code string) {
 	a.forms.mu.Lock()
-	id, ok := a.forms.sends[code]
+	sent, ok := a.forms.sends[code]
 	delete(a.forms.sends, code)
 	a.forms.mu.Unlock()
 	if !ok {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	_ = a.Store.MarkFormLinkSent(ctx, id, a.now())
-	if k, err := a.Store.GetFormLink(ctx, id, a.now()); err == nil {
-		a.formEvent(ctx, store.FormEvent{FormID: k.FormID, LinkID: id, LeadID: k.LeadID, Kind: "link_sent", Actor: "admin"})
+	_ = a.Store.MarkFormLinkSent(ctx, sent.link, a.now())
+	if k, err := a.Store.GetFormLink(ctx, sent.link, a.now()); err == nil {
+		a.formEvent(ctx, store.FormEvent{FormID: k.FormID, LinkID: sent.link, LeadID: k.LeadID, Kind: "link_sent", Actor: sent.actor})
 	}
 }
 

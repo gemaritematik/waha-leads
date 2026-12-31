@@ -47,14 +47,14 @@ export function AnswerList({ response, answers }: { response: number; answers: A
   return (
     <dl className="space-y-3">
       {answers.map((a) => {
-        const file = a.type === "file" && a.value && typeof a.value === "object" ? (a.value as { id?: string; name?: string }) : null;
+        const file = a.type === "file" && typeof a.value === "string" ? a.value : "";
         return (
           <div key={a.field_id}>
             <dt className="text-sm text-ink-3">{a.label || "Tanpa judul"}</dt>
             <dd className="selectable break-words whitespace-pre-wrap">
-              {file?.id ? (
-                <button className="text-accent underline" onClick={() => guard(api.Download(`/api/form-responses/${response}/files/${file.id}`, file.name || "file")).catch((e) => setError(errorText(e)))}>
-                  {file.name || a.text}
+              {file ? (
+                <button className="text-accent underline" onClick={() => guard(api.Download(`/api/form-responses/${response}/files/${file}`, a.text || "file")).catch((e) => setError(errorText(e)))}>
+                  {a.text || "Unduh file"}
                 </button>
               ) : a.type === "rating" ? (
                 <span title={a.text}>{"★".repeat(Number(a.value) || 0)} {a.text}</span>

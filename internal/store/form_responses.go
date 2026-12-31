@@ -334,21 +334,26 @@ func putAnswers(ctx context.Context, tx *sql.Tx, formID, id int64, answers []for
 }
 
 // EditResponse mengganti isi jawaban oleh pengisinya sendiri.
-func (s *Store) EditResponse(ctx context.Context, r *FormResponse, versionID int64, answers []forms.Value, now time.Time) (int, error) {
+func (s *Store) EditResponse(ctx context.Context, r *FormResponse, versionID int64, respondent string, attention bool, answers []forms.Value, now time.Time) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
 	var edits int
-	if err := tx.QueryRowContext(ctx, `UPDATE form_responses SET version_id = ?, edits = edits + 1, updated_at = ?, review = 'baru' WHERE id = ? RETURNING edits`, versionID, now.Unix(), r.ID).Scan(&edits); err != nil {
+	if err := tx.QueryRowContext(ctx, `UPDATE form_responses SET version_id = ?, edits = edits + 1, updated_at = ?, review = 'baru',
+		attention = attention OR ?, respondent = COALESCE(NULLIF(?, ''), respondent) WHERE id = ? RETURNING edits`, versionID, now.Unix(), attention, respondent, r.ID).Scan(&edits); err != nil {
 		return 0, err
 	}
 	if err := putAnswers(ctx, tx, r.FormID, r.ID, answers); err != nil {
 		return 0, err
 	}
 	// Jawaban sebelumnya disimpan di riwayat supaya perubahannya bisa ditelusuri.
-	if err := addEvent(ctx, tx, FormEvent{FormID: r.FormID, LinkID: r.LinkID, ResponseID: r.ID, LeadID: r.LeadID, Kind: "updated", Actor: "pengisi", Detail: toJSON(r.Answers)}, now); err != nil {
+	old := make([]string, 0, len(r.Answers))
+	for _, x := range r.Answers {
+		old = append(old, x.Label+": "+x.Text)
+	}
+	if err := addEvent(ctx, tx, FormEvent{FormID: r.FormID, LinkID: r.LinkID, ResponseID: r.ID, LeadID: r.LeadID, Kind: "updated", Actor: "pengisi", Detail: "sebelumnya: " + strings.Join(old, "; ")}, now); err != nil {
 		return 0, err
 	}
 	return edits, tx.Commit()

@@ -269,16 +269,7 @@ export function FormAnalytics({ id, part }: { id: number; part?: "fields" | "num
   const groups: [string, NameCount[] | undefined][] = d ? [["Per formulir", d.by_form], ["Per produk", d.by_product], ["Per campaign", d.by_campaign], ["Per sumber leads", d.by_lead_source], ["Per jalur", d.by_channel], ["Workflow", d.workflow?.map((x) => ({ ...x, name: AI_STATUS[x.name] ?? x.name }))], ["Analisis AI", d.ai?.map((x) => ({ ...x, name: AI_STATUS[x.name] ?? x.name }))]] : [];
   return (
     <div className="space-y-8 pb-16">
-      <div className="flex items-center gap-3">
-        <NativeSelect aria-label="Rentang waktu" className="w-auto" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-          {[7, 30, 90, 365].map((n) => (
-            <option key={n} value={n}>
-              {n} hari terakhir
-            </option>
-          ))}
-        </NativeSelect>
-        <Failure>{error}</Failure>
-      </div>
+      <Failure>{error}</Failure>
       {d && part !== "fields" && (
         <>
           <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 lg:grid-cols-4">
@@ -290,7 +281,16 @@ export function FormAnalytics({ id, part }: { id: number; part?: "fields" | "num
             <Fact label="Link personal diisi" value={percent(d.link_conversion_rate)} />
             <Fact label="Workflow berhasil" value={percent(d.workflow_success_rate)} />
           </div>
-          <TrendLine data={d.trend} />
+          <div className="space-y-3">
+            <NativeSelect aria-label="Rentang tren" className="w-auto" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+              {[7, 30, 90, 365].map((n) => (
+                <option key={n} value={n}>
+                  Tren {n} hari terakhir
+                </option>
+              ))}
+            </NativeSelect>
+            <TrendLine data={d.trend} />
+          </div>
           <div className="grid gap-8 lg:grid-cols-2">
             {groups
               .filter(([, r]) => r?.length)

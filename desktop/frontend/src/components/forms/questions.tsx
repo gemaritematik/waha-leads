@@ -218,7 +218,7 @@ function Editor({ f, meta, contact, onChange }: { f: Field; meta: Meta; contact:
                 })}
                 <label className="flex items-center gap-2">
                   Maksimal
-                  <Input className="w-16" inputMode="numeric" value={f.max_file_mb ?? ""} placeholder="10" onChange={(e) => set({ max_file_mb: num(e.target.value) })} />
+                  <Input className="w-16" inputMode="numeric" value={f.max_file_mb ?? ""} placeholder="5" onChange={(e) => set({ max_file_mb: num(e.target.value) })} />
                   MB
                 </label>
               </div>

@@ -214,7 +214,7 @@ func registerForms(mux *http.ServeMux, a *app.App, adminOnly func(http.HandlerFu
 			Text    string `json:"text"`
 		}
 		if readJSON(w, r, 64<<10, &in) {
-			v, err := a.PrepareFormLink(r.Context(), id, in.Server, in.Session, in.Text)
+			v, err := a.PrepareFormLink(r.Context(), dashboardActor, id, in.Server, in.Session, in.Text)
 			reply(w, v, err)
 		}
 	})

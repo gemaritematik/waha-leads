@@ -225,7 +225,7 @@ func (s *Store) FieldAnalytics(ctx context.Context, f *Form) ([]FieldStats, erro
 			}
 		})
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT x.field_id, x.type, x.value, x.text FROM form_answers x JOIN form_responses r ON r.id = x.response_id WHERE r.form_id = ? AND r.archived = 0 ORDER BY r.id DESC`, f.ID)
+	rows, err := s.db.QueryContext(ctx, `SELECT x.field_id, x.type, x.value, x.text FROM form_answers x JOIN form_responses r ON r.id = x.response_id WHERE r.form_id = ? ORDER BY r.id DESC`, f.ID)
 	if err != nil {
 		return nil, err
 	}

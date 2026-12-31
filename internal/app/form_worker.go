@@ -87,23 +87,20 @@ func (a *App) CleanForms(ctx context.Context) {
 		slog.Warn("gagal membersihkan unggahan formulir", "error", err)
 	}
 	a.dropFormFiles(ids)
-	list, _, err := a.Store.ListForms(ctx, store.FormFilter{Status: "all", Limit: 10_000})
+	list, err := a.Store.FormRetention(ctx)
 	if err != nil {
 		slog.Warn("gagal membaca formulir", "error", err)
 		return
 	}
-	for _, f := range list {
-		if f.Settings.RetentionDays == 0 {
-			continue
-		}
-		n, files, err := a.Store.DeleteOldResponses(ctx, f.ID, a.now().AddDate(0, 0, -f.Settings.RetentionDays))
+	for id, days := range list {
+		n, files, err := a.Store.DeleteOldResponses(ctx, id, a.now().AddDate(0, 0, -days))
 		if err != nil {
-			slog.Warn("gagal menghapus jawaban lama", "form", f.ID, "error", err)
+			slog.Warn("gagal menghapus jawaban lama", "form", id, "error", err)
 			continue
 		}
 		a.dropFormFiles(files)
 		if n > 0 {
-			a.Audit(ctx, "sistem", "hapus_jawaban_lama", fmt.Sprintf("form_id=%d", f.ID), true, fmt.Sprintf("%d jawaban melewati masa simpan", n))
+			a.Audit(ctx, "sistem", "hapus_jawaban_lama", fmt.Sprintf("form_id=%d", id), true, fmt.Sprintf("%d jawaban melewati masa simpan", n))
 		}
 	}
 }

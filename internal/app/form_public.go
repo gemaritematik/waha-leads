@@ -303,8 +303,16 @@ func (a *App) SubmitForm(ctx context.Context, p *PublicForm, in SubmitInput) (*S
 	if err != nil {
 		return nil, err
 	}
+	phone := ""
+	if f := p.Def.ByAttr("phone"); f != nil && s.Contact != forms.ContactAnonymous {
+		for _, v := range answers {
+			if v.FieldID == f.ID {
+				phone, _ = v.Value.(string)
+			}
+		}
+	}
 	if p.Editing != nil {
-		if _, err := a.Store.EditResponse(ctx, p.Editing, p.Version, answers, a.now()); err != nil {
+		if _, err := a.Store.EditResponse(ctx, p.Editing, p.Version, phone, s.Notify, answers, a.now()); err != nil {
 			return nil, err
 		}
 		a.kickForms()
@@ -313,15 +321,8 @@ func (a *App) SubmitForm(ctx context.Context, p *PublicForm, in SubmitInput) (*S
 		return done, nil
 	}
 	n := store.NewResponse{FormID: p.Form.ID, VersionID: p.Version, SubmitKey: in.Key, Channel: cleanChannel(in.Channel), Attention: s.Notify,
-		MaxResponses: s.MaxResponses, Once: !s.AllowMultiple, Answers: answers}
+		MaxResponses: s.MaxResponses, Once: !s.AllowMultiple, Respondent: phone, Answers: answers}
 	if s.Contact != forms.ContactAnonymous {
-		if f := p.Def.ByAttr("phone"); f != nil {
-			for _, v := range answers {
-				if v.FieldID == f.ID {
-					n.Respondent, _ = v.Value.(string)
-				}
-			}
-		}
 		if p.Link != nil {
 			n.LinkID, n.LeadID = p.Link.ID, p.Link.LeadID
 			if n.Respondent == "" && p.lead != nil {

@@ -8,6 +8,7 @@ Dokumen ini mencatat semua fitur yang ada. Sumbernya kode, bukan rencana.
 - **CS**: orang yang membalas pelanggan. Belum ada akun terpisah; CS masuk dengan akun admin yang sama.
 - **Pemilik lewat Claude/ChatGPT**: memakai tool MCP dari obrolan AI.
 - **Kontak**: calon leads, leads, atau pelanggan di WhatsApp.
+- **Pengisi**: orang yang mengisi formulir lewat link, tanpa login.
 
 **Arti centang**: `[x]` kodenya ada, `[ ]` belum ada. Centang tidak berarti sudah diuji dengan nomor WhatsApp asli.
 
@@ -15,7 +16,7 @@ Dokumen ini mencatat semua fitur yang ada. Sumbernya kode, bukan rencana.
 
 - **Dua langkah**: langkah pertama hanya menampilkan pratinjau dan kode konfirmasi (`confirm_code`). Langkah kedua menjalankannya. Kode berlaku 10 menit, sekali pakai, dan hanya untuk hal yang ditampilkan.
 - **Harian / admin / ChatGPT**: tiga server MCP. Tool tanpa keterangan ada di ketiganya; "admin dan ChatGPT" berarti tidak ada di server harian.
-- Semua tanggal dan jam memakai WIB.
+- Semua tanggal dan jam memakai WIB, kecuali ekspor jawaban formulir (PU-01).
 
 | Kelompok | Kode | Status |
 | --- | --- | --- |
@@ -32,8 +33,10 @@ Dokumen ini mencatat semua fitur yang ada. Sumbernya kode, bukan rencana.
 | Auto balas | AB-01 sampai AB-12 | Ada di kode |
 | Auto follow up | AF-01 sampai AF-05 | Ada di kode |
 | Intelijen leads | IL-01 sampai IL-04 | Ada di kode |
+| Formulir | FR-01 sampai FR-27 | Ada di kode |
 | Biaya AI, audit, pemantauan | BA-01, BA-02, MN-01 sampai MN-03 | Ada di kode |
 | Claude dan ChatGPT (MCP) | US-18, US-19, MC-01, CG-01 sampai CG-03 | Ada di kode |
+| Pengaturan umum | PU-01 sampai PU-06 | Ada di kode |
 | Login, aplikasi, pemasangan | SY-01 sampai SY-03 | Ada di kode |
 
 Pencarian cepat: [halaman dashboard → story](#halaman-dashboard-ke-story) dan [tool MCP → story](#tool-mcp-ke-story).
@@ -646,7 +649,247 @@ Sebagai CS, saya ingin ringkasan dan fakta tiap kontak tersimpan, supaya obrolan
 
 Sebagai CS, saya ingin menandai leads yang sudah saya tangani, supaya daftarnya hanya berisi yang tersisa.
 
+- [x] Leads masuk daftar ini dari analisis AI atau dari workflow formulir (FR-21).
 - [x] Selesai otomatis saat kita membalas, atau lewat **Sudah ditangani** dan `resolve_handover` (admin dan ChatGPT).
+
+## Formulir
+
+### FR-01: Daftar formulir
+
+Sebagai admin, saya ingin melihat semua formulir di satu tempat, supaya tahu mana yang sedang dibuka dan berapa jawabannya.
+
+- [x] Menu **Formulir** punya tab Semua formulir, Template, Jawaban, dan Analitik. Angka di menu adalah jumlah jawaban yang perlu perhatian.
+- [x] Daftarnya menampilkan judul, jumlah pertanyaan, campaign, status, produk, jumlah jawaban, dan waktu diubah. Bisa dicari dan disaring per status; arsip tidak ikut kecuali dipilih.
+- [x] Status: Draft, Terbit, Ditutup, Arsip. Formulir terbit yang isinya sudah diubah lagi diberi tanda.
+- [x] **Salin** membuat formulir baru berstatus draft. Jawaban dan jadwalnya tidak ikut, dan workflow-nya dimatikan.
+- [x] `list_forms` dan `get_form` membaca data yang sama; `duplicate_form` (admin dan ChatGPT) menyalin.
+
+### FR-02: Mulai dari template
+
+Sebagai admin, saya ingin memulai dari contoh yang sudah jadi, supaya tidak menyusun dari nol.
+
+- [x] Ada 10: Kosong, Registrasi pelanggan, Minat produk, Permintaan pesanan, Permintaan konsultasi, Permintaan demo, Masukan pelanggan, Survei kepuasan, Kebutuhan sistem, dan Pendaftaran acara.
+- [x] Semua isinya bisa diubah. Formulir baru selalu draft dan hanya menyimpan jawaban, tanpa workflow.
+- [x] `list_form_templates` menampilkan daftarnya.
+
+### FR-03: Susun pertanyaan
+
+Sebagai admin, saya ingin menyusun pertanyaan sendiri, supaya formulirnya sesuai kebutuhan usaha.
+
+- [x] Isian: teks singkat dan panjang, angka, email, telepon, nomor WhatsApp, alamat web, pilihan ganda, kotak centang, dropdown, pilih beberapa, dua jenis kisi, tanggal, jam, tanggal dan jam, unggah file, skala, bintang, persetujuan, dan isian tersembunyi yang nilainya diambil dari alamat.
+- [x] Tata letak: judul, deskripsi, garis, gambar, dan teks informasi.
+- [x] Pertanyaan bisa digeser atau dipindah dengan tombol (juga antar bagian), disalin, dan dihapus. Menghapus pertanyaan ikut menghapus aturan logika yang memakainya, dan ini diberitahukan.
+- [x] Tersimpan otomatis, dan statusnya tampil. Kalau gagal, bisa dicoba lagi. Kalau formulirnya sudah diubah dari tempat lain, simpanan ditolak dan diminta memuat ulang.
+- [x] Batas: 50 bagian, 300 pertanyaan, 200 pilihan per pertanyaan, dan 200 aturan logika. Formulir yang diarsipkan hanya bisa dibaca.
+
+### FR-04: Aturan isian
+
+Sebagai admin, saya ingin menentukan jawaban yang boleh diisi, supaya datanya rapi.
+
+- [x] Wajib diisi, contoh isian, nilai awal, panjang teks, batas angka, jumlah pilihan, rentang tanggal, pola teks (regex), dan pesan kesalahan sendiri.
+- [x] File: JPG, PNG, atau PDF, 1 sampai 16 MB (bawaan 5 MB).
+- [x] Tiap pertanyaan bisa dihubungkan ke data leads: nama, nama usaha, nomor, email, alamat, produk, campaign, atau data lain. Hubungan ini dipakai FR-12 dan FR-20.
+- [x] Aturan diperiksa lagi di server, bukan hanya di layar.
+
+### FR-05: Pertanyaan bercabang
+
+Sebagai admin, saya ingin pertanyaan muncul sesuai jawaban sebelumnya, supaya pengisi hanya melihat yang relevan.
+
+- [x] Bisa menampilkan atau menyembunyikan pertanyaan dan bagian, melewati bagian, lompat ke bagian, atau langsung menyelesaikan formulir.
+- [x] Syarat digabung dengan DAN atau ATAU, maksimal 20 per aturan. Syarat hanya dari pertanyaan sebelumnya dan lompatan hanya maju, jadi tidak bisa berputar.
+- [x] Pertanyaan wajib yang tersembunyi tidak menghalangi kiriman, dan jawabannya tidak disimpan.
+
+### FR-06: Atur penerimaan jawaban
+
+Sebagai admin, saya ingin mengatur kapan dan berapa kali formulir boleh diisi, supaya jawaban terkendali.
+
+- [x] Terima jawaban atau tidak, waktu buka dan tutup, batas jumlah jawaban, boleh mengisi lebih dari sekali, boleh mengubah jawaban, dan saringan robot.
+- [x] Alamat formulir (3 sampai 80 karakter) bisa diganti; alamat lama tetap diarahkan ke yang baru. Kategori, produk, dan campaign bisa diisi.
+- [x] Pesan setelah mengisi bisa ditulis sendiri, dan pengisi bisa diarahkan ke alamat `https` lain.
+- [x] Pengaturan langsung berlaku tanpa menerbitkan ulang. Pertanyaan, penunjuk kemajuan, dan pesan setelah mengisi baru berubah setelah terbit.
+
+### FR-07: Anonim atau dikenal
+
+Sebagai admin, saya ingin memilih apakah pengisi harus dikenal, supaya survei bisa jujur dan pendaftaran tetap jelas orangnya.
+
+- [x] Pilihan: anonim, boleh dikenal, atau wajib dikenal. Wajib dikenal perlu pertanyaan nomor WhatsApp yang wajib diisi.
+- [x] Formulir anonim tidak boleh menanyakan identitas, tidak punya link personal, dan jawabannya tidak pernah terhubung ke leads.
+
+### FR-08: Terbit dan versi
+
+Sebagai admin, saya ingin perubahan baru tampil setelah saya terbitkan, supaya pengisi tidak melihat formulir setengah jadi.
+
+- [x] Draft tidak bisa dibuka orang lain. Kelengkapannya diperiksa sebelum terbit, dan yang kurang disebutkan.
+- [x] Tiap terbit dengan isi baru menjadi versi baru. Jawaban lama tetap ditampilkan dengan pertanyaan versinya sendiri.
+- [x] Menerbitkan perubahan pada formulir yang ditutup tidak membukanya; pakai **Buka lagi**.
+- [x] Riwayat menampilkan waktu, jumlah pertanyaan, dan jumlah jawaban tiap versi. **Kembalikan** mengisi draft dengan versi lama setelah konfirmasi; yang tayang tidak berubah sampai diterbitkan.
+- [x] `get_form_versions` membaca. `restore_form_version` dan `publish_form` ada di admin dan ChatGPT; menerbitkan memakai dua langkah yang menampilkan alamat, pertanyaan, dan workflow.
+
+### FR-09: Pratinjau formulir
+
+Sebagai admin, saya ingin mencoba formulir sebelum terbit, supaya kesalahan ketahuan lebih dulu.
+
+- [x] Menampilkan halaman pengisi yang sebenarnya dari isi draft, dalam ukuran komputer atau HP, atau di tab baru.
+- [x] Berlaku 30 menit, dan jawaban percobaan tidak disimpan. Di aplikasi desktop, pratinjau dibuka di browser.
+
+### FR-10: Tutup, arsipkan, hapus
+
+Sebagai admin, saya ingin menghentikan formulir yang sudah selesai, supaya tidak ada jawaban susulan.
+
+- [x] **Tutup** menghentikan jawaban baru dan bisa dibuka lagi. **Arsipkan** juga menyembunyikannya dari daftar; saat dikeluarkan dari arsip, formulir tetap tertutup (atau draft kalau belum pernah terbit).
+- [x] **Hapus** minta konfirmasi. Formulir, link, dan jawabannya tidak bisa dibuka lagi dari mana pun, tetapi datanya masih tersimpan di database.
+- [x] `close_form`, `reopen_form`, dan `archive_form` ada di admin dan ChatGPT. Menghapus dan mengeluarkan dari arsip hanya dari dashboard.
+
+### FR-11: Bagikan link umum
+
+Sebagai admin, saya ingin satu link untuk semua orang, supaya bisa dipasang di iklan atau media sosial.
+
+- [x] Alamatnya `/f/<alamat formulir>`, bisa disalin atau dibuka dari tab **Bagikan**.
+- [x] Asal pengisi dicatat kalau link diberi `utm_source` atau `src`.
+
+### FR-12: Link personal
+
+Sebagai CS, saya ingin membuat link khusus untuk satu leads, supaya jawabannya langsung terhubung ke orangnya.
+
+- [x] Dibuat dari tab Bagikan atau panel leads untuk formulir yang sudah terbit. Berlaku 7, 14, 30, atau 90 hari (bawaan 30). Membuat link tidak mengirim apa pun.
+- [x] Alamatnya acak dan tidak memuat nomor atau ID leads.
+- [x] Data yang dipilih terisi otomatis. Nomor, email, dan alamat yang tersimpan hanya tampil tersamar, dan boleh dikosongkan kalau sudah benar.
+- [x] Statusnya tampil dengan waktunya: dibuat, terkirim, dibuka, diisi, kedaluwarsa, atau dimatikan. Mesin pratinjau link tidak dihitung sebagai dibuka.
+- [x] **Matikan** berlaku permanen, dengan konfirmasi.
+- [x] `list_form_links` dan `get_form_link` membaca. `generate_form_link` (1 sampai 365 hari, atau tanpa batas) dan `revoke_form_link` ada di admin dan ChatGPT.
+
+### FR-13: Kirim link personal lewat WhatsApp
+
+Sebagai CS, saya ingin mengirim link personal ke leads-nya, supaya tidak menyalin manual.
+
+- [x] Pesan bisa diubah dengan `{nama}` dan `{link}`; link ditambahkan kalau terhapus. Nomor pengirim bawaannya nomor pemegang leads.
+- [x] Dua langkah: **Lihat pratinjau**, lalu **Kirim sekarang**. Begitu juga `send_form_link` (admin dan ChatGPT).
+- [x] Cek nomor dan jeda kontak baru sama dengan US-08. Kontak STOP ditolak, dan diperiksa lagi tepat sebelum kirim.
+- [x] Ditolak kalau link mati, kedaluwarsa, atau sudah diisi, kalau formulirnya tertutup, atau kalau alamat publik belum `https`.
+
+### FR-14: Mengisi formulir
+
+Sebagai pengisi, saya ingin mengisi formulir dari HP tanpa akun, supaya cepat selesai.
+
+- [x] Tampil dengan nama, logo, dan warna usaha. Formulir panjang dibagi per bagian dengan tombol Lanjut dan Kembali.
+- [x] Kesalahan ditunjukkan di isiannya. Kalau koneksi putus, jawaban tetap ada di layar, dan mengirim ulang tidak membuat jawaban ganda.
+- [x] Kalau tidak bisa diisi, alasannya jelas: belum dibuka, sudah ditutup, penuh, link tidak berlaku, atau sudah pernah diisi.
+- [x] Ada saringan robot tanpa teka-teki dan batas kiriman per alamat internet.
+- [x] Kalau hanya boleh sekali, pengisian kedua ditolak per link, per nomor, dan per perangkat.
+- [x] Butuh browser dengan JavaScript.
+
+### FR-15: Unggah file di formulir
+
+Sebagai pengisi, saya ingin melampirkan foto atau PDF, supaya bukti atau dokumennya ikut terkirim.
+
+- [x] Jenis file dikenali dari isinya. Yang salah jenis atau terlalu besar ditolak.
+- [x] File disimpan tertutup dan hanya bisa diambil dengan login admin. File yang tidak jadi dikirim dibuang setelah sehari.
+- [x] File bisa diunduh dari jawaban di dashboard.
+
+### FR-16: Ubah jawaban yang sudah dikirim
+
+Sebagai pengisi, saya ingin memperbaiki jawaban saya, supaya tidak perlu mengisi dari awal.
+
+- [x] Kalau diizinkan admin, link khusus muncul setelah mengirim, dan hanya pengisi yang memilikinya.
+- [x] Jawaban lama tetap tersimpan di riwayat, dan status tinjauannya kembali Baru dan ditandai perlu perhatian.
+- [x] Tidak bisa lagi kalau formulir ditutup atau izinnya dimatikan.
+
+### FR-17: Baca jawaban
+
+Sebagai CS, saya ingin membaca jawaban satu per satu, supaya bisa menindaklanjuti tiap orang.
+
+- [x] Bisa per formulir atau semua formulir sekaligus, dalam tampilan Satu per satu atau Tabel, 50 per halaman.
+- [x] Bisa dicari dari isi jawaban atau nama leads, disaring per status tinjauan, tag, tanggal, perlu perhatian, dan arsip, lalu diurutkan.
+- [x] Per formulir ada juga Ringkasan per pertanyaan, yang menghitung jawabannya, termasuk pertanyaan yang sudah dihapus.
+- [x] `list_form_responses` (bawaan 20, maksimal 100) dan `get_form_response` membaca data yang sama. Isi file tidak pernah diberikan lewat MCP.
+
+### FR-18: Tinjau jawaban
+
+Sebagai CS, saya ingin menandai jawaban yang sudah saya urus, supaya rekan tidak mengerjakannya dua kali.
+
+- [x] Status Baru, Ditinjau, atau Selesai; tag (maksimal 20); catatan internal; dan arsip.
+- [x] Jawaban baru ditandai perlu perhatian (bisa dimatikan per formulir). Tandanya hilang setelah ditinjau.
+- [x] Jawaban bisa dihubungkan ke leads secara manual, kecuali di formulir anonim.
+- [x] Menghapus jawaban beserta filenya bersifat permanen, minta konfirmasi, dan hanya dari dashboard.
+- [x] `update_form_response_review` (admin dan ChatGPT) mengubah status, tag, catatan, arsip, dan leads-nya.
+
+### FR-19: Ekspor jawaban
+
+Sebagai admin, saya ingin mengunduh jawaban ke CSV atau Excel, supaya bisa diolah di luar.
+
+- [x] Mengikuti saringan yang sedang dipakai, maksimal 20.000 jawaban, dengan kolom gabungan dari semua versi.
+- [x] Isi yang bisa terbaca sebagai rumus diamankan. Tiap ekspor tercatat di audit log.
+- [x] `export_form_responses` (admin dan ChatGPT) dibatasi 200 KB.
+
+### FR-20: Data leads tidak ditimpa
+
+Sebagai admin, saya ingin memeriksa perubahan data dari formulir, supaya data leads yang benar tidak hilang.
+
+- [x] Hanya terjadi kalau workflow-nya mengisi data leads. Data yang kosong langsung diisi; yang berbeda menjadi usulan dengan pilihan **Pakai** atau **Abaikan**.
+- [x] Nomor utama leads tidak pernah diganti dari formulir. Nomor berbeda yang diterima disimpan sebagai **Nomor lain**.
+- [x] Usulan juga bisa diputuskan lewat `update_form_response_review`.
+
+### FR-21: Tindakan otomatis setelah diisi
+
+Sebagai admin, saya ingin jawaban tertentu langsung ditindaklanjuti sistem, supaya tidak memindahkan data manual.
+
+- [x] Bawaannya kosong: jawaban hanya disimpan. Jawaban tetap tersimpan walau workflow mati atau gagal.
+- [x] Berjalan saat jawaban dikirim, diubah, ditinjau, atau cocok dengan syarat. Maksimal 30 aturan dan 15 tindakan per aturan.
+- [x] Tindakan: hubungkan ke leads, buat leads (nomor tidak dobel), isi data leads, tambah atau hapus tag, ubah status leads, serahkan ke CS, tandai perlu perhatian, masukkan ke Perlu ditangani (IL-04), jeda auto balas, analisis AI, dan panggil webhook.
+- [x] Tidak ada tindakan yang mengirim WhatsApp.
+- [x] Tindakan ke leads dilewati kalau jawabannya belum terhubung ke leads. Formulir anonim tidak bisa memakainya.
+- [x] **Uji** dan `test_form_workflow` menunjukkan apa yang akan jalan tanpa menjalankannya.
+- [x] `get_form_workflow` membaca. `configure_form_workflow` (admin dan ChatGPT) mengganti seluruh workflow dengan dua langkah.
+
+### FR-22: Pantau workflow dan webhook
+
+Sebagai admin, saya ingin tahu tindakan mana yang gagal, supaya bisa diulang.
+
+- [x] Tiap tindakan tercatat: Menunggu, Berhasil, Dilewati, atau Gagal, beserta alasannya. `get_form_workflow_logs` membacanya.
+- [x] Yang gagal dicoba sampai 5 kali dengan jeda makin lama. Setelah itu **Ulangi** menjalankan yang gagal saja.
+- [x] Webhook hanya ke alamat `https` publik dan ditandatangani (`X-Form-Signature`). Kunci untuk memeriksanya bisa dilihat di dashboard.
+
+### FR-23: Analisis jawaban dengan AI
+
+Sebagai CS, saya ingin AI merangkum jawaban, supaya cepat tahu yang penting.
+
+- [x] Hasilnya ringkasan, fakta beserta pertanyaan sumbernya, saran, prioritas, dan usulan tag. Hanya disimpan; tidak menjalankan tindakan apa pun.
+- [x] Dijalankan per jawaban, atau otomatis tiap jawaban baru (bawaannya mati). Petunjuk tambahan bisa ditulis per formulir.
+- [x] Memakai penyedia AI utama, maksimal 200 per hari. Isian nomor, email, alamat, dan file tidak dikirim ke penyedia AI.
+- [x] Kalau gagal, alasannya tampil dan bisa diulang.
+- [x] `analyze_form_response` (satu) dan `analyze_form_responses` (maksimal 20) ada di admin dan ChatGPT.
+
+### FR-24: Analitik formulir
+
+Sebagai admin, saya ingin melihat hasil tiap formulir dan semuanya sekaligus, supaya tahu mana yang efektif.
+
+- [x] Jumlah jawaban, orang yang dikenal, kali dibuka, persentase dibuka lalu diisi, link personal (terkirim, dibuka, diisi), dan keberhasilan workflow.
+- [x] Rincian per formulir, produk, campaign, sumber leads, dan jalur masuk, serta tren 7, 30, 90, atau 365 hari. Angka lain dihitung sejak awal, termasuk jawaban yang diarsipkan.
+- [x] Pengisi anonim tidak dihitung sebagai orang yang dikenal.
+- [x] `get_form_analytics` memberikan angka yang sama untuk satu atau semua formulir.
+
+### FR-25: Formulir di panel leads
+
+Sebagai CS, saya ingin melihat formulir yang pernah diisi satu leads, supaya paham kebutuhannya sebelum membalas.
+
+- [x] Bagian **Formulir** di panel berisi link personal, jawaban, ringkasan AI, catatan, tag, data tambahan, dan riwayatnya.
+- [x] Link personal bisa dibuat, dikirim, disalin, dan dimatikan dari sini.
+- [x] `get_lead_form_responses` membaca data yang sama.
+
+### FR-26: Buat dan ubah formulir lewat AI
+
+Sebagai pemilik, saya ingin meminta Claude atau ChatGPT membuat formulir, supaya tidak menyusunnya satu per satu.
+
+- [x] `create_form` (admin dan ChatGPT) membuat formulir lengkap dalam satu panggilan atau dari template, selalu sebagai draft.
+- [x] `update_form` mengubah isi dan pengaturan. Isi masuk ke draft; pengaturan dan alamat langsung berlaku, sama seperti di dashboard.
+- [x] `add_form_field`, `update_form_field`, `duplicate_form_field`, `delete_form_field`, `reorder_form_fields`, dan `configure_form_logic` mengubah draft. Tidak ada yang tampil ke pengisi sebelum `publish_form` disetujui.
+
+### FR-27: Masa simpan jawaban
+
+Sebagai admin, saya ingin jawaban lama terhapus sendiri, supaya data pribadi tidak disimpan lebih lama dari perlunya.
+
+- [x] Bawaannya disimpan terus. Kalau diatur, jawaban yang melewati batas hari dihapus permanen beserta filenya, dan tercatat di audit log.
+- [x] Berlaku juga untuk formulir yang sudah dihapus.
 
 ## Biaya AI, audit, dan pemantauan
 
@@ -655,6 +898,7 @@ Sebagai CS, saya ingin menandai leads yang sudah saya tangani, supaya daftarnya 
 Sebagai admin, saya ingin melihat biaya AI per kegunaan dan model, supaya pengeluaran terkendali.
 
 - [x] Permintaan, error, token, waktu rata-rata, dan biaya untuk 1, 7, 30, atau 90 hari terakhir.
+- [x] Analisis formulir (FR-23) ikut dihitung.
 - [x] Permintaan yang harganya belum diisi disebutkan terpisah, tidak dianggap gratis.
 - [x] `ai_usage` memberikan ringkasan yang sama.
 
@@ -662,7 +906,7 @@ Sebagai admin, saya ingin melihat biaya AI per kegunaan dan model, supaya pengel
 
 Sebagai admin, saya ingin tahu siapa mengubah apa, supaya kesalahan bisa ditelusuri.
 
-- [x] Mencatat waktu, pelaku (dashboard, MCP, MCP admin, ChatGPT, atau sistem), tindakan, dan berhasil atau gagal. Login yang salah ikut tercatat.
+- [x] Mencatat waktu, pelaku (dashboard, MCP, MCP admin, ChatGPT, sistem, atau workflow formulir), tindakan, dan berhasil atau gagal. Login yang salah ikut tercatat.
 - [x] Isi pesan dan API key tidak dicatat. Disimpan setahun.
 - [x] `audit_log` hanya ada di server admin.
 
@@ -693,7 +937,7 @@ Sebagai pemilik, saya ingin melihat kecepatan dan error AI, supaya tahu kapan ha
 
 Sebagai pemilik, saya ingin Claude membaca chat, mencari leads, dan memperbarui datanya, supaya follow up lebih cepat.
 
-- [x] Server harian punya 33 tool, admin 58, dan ChatGPT 56. Rinciannya di [tabel tool](#tool-mcp-ke-story).
+- [x] Server harian punya 49 tool, admin 99, dan ChatGPT 97. Rinciannya di [tabel tool](#tool-mcp-ke-story).
 - [x] Tiap pemakaian tool yang mengubah data tercatat di audit log.
 
 ### US-19: Pratinjau sebelum mengirim
@@ -735,6 +979,57 @@ Sebagai pemilik, saya ingin scan QR nomor baru langsung di ChatGPT, supaya tidak
 - [x] `get_session_qr` menampilkan QR yang memperbarui diri tiap 20 detik, dan berhenti saat tersambung atau setelah 10 menit.
 - [x] `get_session_status` hanya dipakai tampilan QR itu, tidak ditawarkan ke AI.
 
+## Pengaturan umum
+
+### PU-01: Nama usaha di semua halaman
+
+Sebagai admin, saya ingin memakai nama usaha saya sendiri, supaya dashboard dan formulir terlihat milik saya.
+
+- [x] Nama brand, nama aplikasi, tagline, dan deskripsi dipakai di login, menu, judul tab, halaman depan, dan formulir.
+- [x] Perubahan baru berlaku setelah **Simpan**, dan bisa dibatalkan. Tidak perlu menyalakan ulang server, kecuali nama yang terlihat di ChatGPT.
+- [x] Kolom kosong memakai nilai cadangan.
+- [x] Zona waktu (WIB, WITA, WIT) hanya dipakai untuk ekspor jawaban formulir. Pilihan bahasa hanya menandai bahasa isi formulir untuk mesin pencari dan pembaca layar; tombolnya tetap bahasa Indonesia.
+
+### PU-02: Logo dan warna
+
+Sebagai admin, saya ingin memasang logo dan warna usaha, supaya pengisi formulir mengenali saya.
+
+- [x] Logo, logo untuk latar gelap, favicon (persegi, minimal 32 × 32), dan gambar pratinjau link.
+- [x] Hanya JPG dan PNG, maksimal 2 MB, dengan paling banyak 50 gambar tersimpan. Data tersembunyi di dalam gambar dibuang.
+- [x] Warna utama dan kedua digelapkan otomatis kalau tulisan putih di atasnya sulit dibaca.
+- [x] Contoh tampilan muncul sebelum disimpan.
+
+### PU-03: Kontak bantuan dan footer
+
+Sebagai pengisi, saya ingin tahu harus bertanya ke mana, supaya tidak bingung saat mengisi.
+
+- [x] Email dan nomor WhatsApp bantuan tampil di bawah formulir.
+- [x] Teks footer dan hak cipta tampil di formulir dan halaman login.
+
+### PU-04: Alamat publik dan pratinjau link
+
+Sebagai admin, saya ingin link formulir memakai domain saya, supaya lebih dipercaya.
+
+- [x] Alamat harus `https` dan benar-benar mengarah ke sistem ini; kalau tidak, ditolak. Kalau kosong, dipakai alamat dari pemasangan (`PUBLIC_URL`).
+- [x] Link yang sudah tersebar tetap memakai domain lamanya, jadi domain itu harus tetap diarahkan ke sini.
+- [x] Judul, deskripsi, dan gambar bawaan untuk pratinjau link bisa diisi.
+
+### PU-05: Halaman hukum
+
+Sebagai admin, saya ingin menampilkan kebijakan privasi dan ketentuan, supaya pengisi tahu datanya dipakai untuk apa.
+
+- [x] Bisa memakai alamat `https` yang sudah ada, atau menulis teksnya langsung. Teks itu tampil di `/kebijakan-privasi` dan `/ketentuan`.
+- [x] Link-nya tampil di bawah formulir.
+
+### PU-06: Atur branding lewat AI
+
+Sebagai pemilik, saya ingin meminta AI mengganti nama, warna, atau logo, supaya tidak perlu membuka dashboard.
+
+- [x] `get_global_settings` dan `list_brand_assets` membaca; `preview_global_settings` menunjukkan hasilnya tanpa menyimpan.
+- [x] `update_global_settings` dan `remove_brand_asset` (admin dan ChatGPT) memakai dua langkah. Kalau gambar yang dihapus sedang dipakai, tampilannya kembali ke cadangan.
+- [x] `upload_brand_asset` (admin dan ChatGPT) menerima base64 atau link `https`. Gambarnya belum tampil sampai dipasang.
+- [x] Tidak mengubah persona, fakta, atau pengaturan otomatis.
+
 ## Login, aplikasi, dan pemasangan
 
 ### SY-01: Masuk dan keluar
@@ -766,10 +1061,11 @@ Sebagai admin, saya ingin memasang sistem dengan satu perintah, supaya tidak per
 | --- | --- |
 | Login dan Keluar | SY-01, SY-02 |
 | Ringkasan | US-15 |
-| Chat | KF-01 sampai KF-06, US-08, US-09, CH-01 sampai CH-09, NW-01 |
-| Follow up hari ini | US-10, US-05 |
-| Leads | US-01 sampai US-07, LD-01, LD-02, CH-08, AK-01, US-14, IL-01 sampai IL-04, ST-02, ST-03 |
+| Chat | KF-01 sampai KF-06, US-08, US-09, CH-01 sampai CH-09, NW-01, FR-25 |
+| Follow up hari ini | US-10, US-05, FR-25 |
+| Leads | US-01 sampai US-07, LD-01, LD-02, CH-08, AK-01, US-14, IL-01 sampai IL-04, ST-02, ST-03, FR-12, FR-13, FR-25 |
 | Intelijen leads | IL-01 sampai IL-04 |
+| Formulir | FR-01 sampai FR-24, FR-27 |
 | Kontak STOP | ST-01 sampai ST-03 |
 | Template pesan | US-11 |
 | File siap kirim | KF-06 |
@@ -783,6 +1079,8 @@ Sebagai admin, saya ingin memasang sistem dengan satu perintah, supaya tidak per
 | ChatGPT | CG-01, CG-02 |
 | Akses MCP | MC-01 |
 | Biaya AI & audit | BA-01, BA-02 |
+| Pengaturan umum | PU-01 sampai PU-05 |
+| Halaman formulir untuk pengisi (tanpa login) | FR-14 sampai FR-16, PU-02, PU-03, PU-05 |
 
 ## Tool MCP ke story
 
@@ -823,6 +1121,22 @@ Sebagai admin, saya ingin memasang sistem dengan satu perintah, supaya tidak per
 | `webhook_status` | Semua | MN-01 |
 | `queue_status` | Semua | MN-02 |
 | `get_lead_ai_status` | Semua | MN-02 |
+| `get_global_settings` | Semua | PU-06 |
+| `preview_global_settings` | Semua | PU-06 |
+| `list_brand_assets` | Semua | PU-06 |
+| `list_forms` | Semua | FR-01 |
+| `get_form` | Semua | FR-01 |
+| `list_form_templates` | Semua | FR-02 |
+| `get_form_versions` | Semua | FR-08 |
+| `get_form_workflow` | Semua | FR-21 |
+| `test_form_workflow` | Semua | FR-21 |
+| `get_form_workflow_logs` | Semua | FR-22 |
+| `list_form_links` | Semua | FR-12 |
+| `get_form_link` | Semua | FR-12 |
+| `list_form_responses` | Semua | FR-17 |
+| `get_form_response` | Semua | FR-17 |
+| `get_lead_form_responses` | Semua | FR-25 |
+| `get_form_analytics` | Semua | FR-24 |
 | `create_session` | Admin, ChatGPT | US-16 |
 | `start_session` | Admin, ChatGPT | US-16 |
 | `restart_session` | Admin, ChatGPT | US-16 |
@@ -844,6 +1158,31 @@ Sebagai admin, saya ingin memasang sistem dengan satu perintah, supaya tidak per
 | `analyze_lead` | Admin, ChatGPT | IL-02 |
 | `save_lead_memory` | Admin, ChatGPT | IL-03 |
 | `resolve_handover` | Admin, ChatGPT | IL-04 |
+| `update_global_settings` | Admin, ChatGPT | PU-06 |
+| `upload_brand_asset` | Admin, ChatGPT | PU-06 |
+| `remove_brand_asset` | Admin, ChatGPT | PU-06 |
+| `create_form` | Admin, ChatGPT | FR-26, FR-02 |
+| `update_form` | Admin, ChatGPT | FR-26, FR-06 |
+| `duplicate_form` | Admin, ChatGPT | FR-01 |
+| `publish_form` | Admin, ChatGPT | FR-08, FR-26 |
+| `close_form` | Admin, ChatGPT | FR-10 |
+| `reopen_form` | Admin, ChatGPT | FR-10 |
+| `archive_form` | Admin, ChatGPT | FR-10 |
+| `restore_form_version` | Admin, ChatGPT | FR-08 |
+| `add_form_field` | Admin, ChatGPT | FR-26, FR-03 |
+| `update_form_field` | Admin, ChatGPT | FR-26, FR-03 |
+| `delete_form_field` | Admin, ChatGPT | FR-26, FR-03 |
+| `duplicate_form_field` | Admin, ChatGPT | FR-26, FR-03 |
+| `reorder_form_fields` | Admin, ChatGPT | FR-26, FR-03 |
+| `configure_form_logic` | Admin, ChatGPT | FR-26, FR-05 |
+| `configure_form_workflow` | Admin, ChatGPT | FR-21 |
+| `generate_form_link` | Admin, ChatGPT | FR-12 |
+| `revoke_form_link` | Admin, ChatGPT | FR-12 |
+| `send_form_link` | Admin, ChatGPT | FR-13 |
+| `update_form_response_review` | Admin, ChatGPT | FR-18, FR-20 |
+| `analyze_form_response` | Admin, ChatGPT | FR-23 |
+| `analyze_form_responses` | Admin, ChatGPT | FR-23 |
+| `export_form_responses` | Admin, ChatGPT | FR-19 |
 | `get_qr` | Admin | US-16 |
 | `set_webhook` | Admin | US-17 |
 | `stop_session` | Admin | US-16 |

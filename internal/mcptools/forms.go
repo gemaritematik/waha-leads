@@ -568,7 +568,7 @@ func registerFormActions(s *server.MCPServer, a *app.App, actor string) {
 			f, err := a.DuplicateForm(ctx, id, req.GetString("title", ""))
 			return view(ctx, f, err)
 		}, argForm, mcp.WithString("title"))
-	t.add("publish_form", "Terbitkan draft sebagai versi baru supaya bisa dibuka dan diisi siapa saja yang punya link-nya. Jawaban lama tetap memakai versinya sendiri."+twoSteps+onlyOnRequest,
+	t.add("publish_form", "Terbitkan draft sebagai versi baru supaya bisa dibuka dan diisi siapa saja yang punya link-nya. Jawaban lama tetap memakai versinya sendiri. Formulir yang ditutup tetap tertutup sampai reopen_form."+twoSteps+onlyOnRequest,
 		func(ctx context.Context, req mcp.CallToolRequest) (any, error) {
 			id, err := reqID(req, "form_id")
 			if err != nil {
@@ -590,7 +590,7 @@ func registerFormActions(s *server.MCPServer, a *app.App, actor string) {
 					questions = append(questions, q.Label)
 				}
 			})
-			return twoStep(req, planKey("publish", id, f.Rev), map[string]any{"title": f.Title, "url": a.FormURL(ctx, f.Slug), "next_version": f.Version + 1, "questions": questions, "contact": f.Settings.Contact, "workflow": f.Workflow}, func() (any, error) {
+			return twoStep(req, planKey("publish", id, f.Rev), map[string]any{"title": f.Title, "url": a.FormURL(ctx, f.Slug), "next_version": f.Version + 1, "stays_closed": f.Status == forms.Closed, "questions": questions, "contact": f.Settings.Contact, "workflow": f.Workflow}, func() (any, error) {
 				f, err := a.PublishForm(ctx, actor, id, f.Rev)
 				return view(ctx, f, err)
 			})
@@ -854,7 +854,7 @@ func registerFormActions(s *server.MCPServer, a *app.App, actor string) {
 			if err != nil {
 				return nil, err
 			}
-			p, err := a.PrepareFormLink(ctx, id, req.GetString("server", ""), req.GetString("session", ""), req.GetString("text", ""))
+			p, err := a.PrepareFormLink(ctx, actor, id, req.GetString("server", ""), req.GetString("session", ""), req.GetString("text", ""))
 			if err != nil {
 				return nil, err
 			}

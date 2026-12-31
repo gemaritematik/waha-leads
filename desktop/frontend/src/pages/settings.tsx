@@ -188,7 +188,7 @@ export function SettingsPage() {
             )}
             {tab === "branding" && (
               <>
-                <Group title="Gambar" note="PNG, JPG, GIF, atau WebP sampai 2 MB. SVG tidak diterima.">
+                <Group title="Gambar" note="PNG atau JPG sampai 2 MB. SVG tidak diterima.">
                   {IMAGES.map((i) => picture(i.key, i.kind, i.label, i.hint))}
                 </Group>
                 <Group title="Warna">
@@ -258,7 +258,7 @@ function Picture({ label, hint, kind, current, onPick, onClear }: { label: strin
         ref={input}
         type="file"
         aria-label={`Unggah ${label.toLowerCase()}`}
-        accept="image/png,image/jpeg,image/gif,image/webp"
+        accept="image/png,image/jpeg"
         className="hidden"
         onChange={async (e) => {
           const f = e.target.files?.[0];
